@@ -28,15 +28,22 @@ export interface ISPList {
   PublishedDate?: string;
   Status?: string;
   NewsImage?: any;
+  MainContent?: string;
+}
+
+// document link found inside the MainContent column
+export interface IDocumentLink {
+  type: string;  // image | file (empty when there is no document link)
+  src: string;   // url shown in the preview panel
+  label: string; // text shown under the title: PDF File | Image | Document
 }
 
 // Only news items with this status are displayed
 const PUBLISHED_STATUS: string = 'Active';
-const ALL_CATEGORIES: string = 'All';
 
 export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsListingWebPartProps> {
 
-  // All active news loaded from the list (filtered in memory by category)
+  // All active news loaded from the list
   private _newsItems: ISPList[] = [];
 
   public async render(): Promise<void> {
@@ -46,25 +53,20 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
     // Show page header with loader until data is ready
     this.domElement.innerHTML = wpNewsListing.wrapperHtml(resourceUrl, homeUrl, wpNewsListing.loadingHtml);
-    this._bindCategoryFilter();
 
     const listApiUrl: string = `${webUrl}/_api/web/lists/GetByTitle('News')`;
-    const itemsApiUrl: string = `${listApiUrl}/items?$select=Id,Title,ShortDescription,Category,PublishedDate,Status,NewsImage&$filter=Status eq '${PUBLISHED_STATUS}'&$orderby=PublishedDate desc&$top=500`;
-    const categoryApiUrl: string = `${listApiUrl}/fields/getbyinternalnameortitle('Category')?$select=Choices`;
+    const itemsApiUrl: string = `${listApiUrl}/items?$select=Id,Title,Category,PublishedDate,Status,MainContent&$filter=Status eq '${PUBLISHED_STATUS}'&$orderby=PublishedDate desc&$top=500`;
 
     try {
-      const [items, categories] = await Promise.all([
-        this._getNewsItems(itemsApiUrl),
-        this._getCategories(categoryApiUrl)
-      ]);
-
-      this._newsItems = items;
-      this._renderCategories(categories);
-      this._renderNews(ALL_CATEGORIES);
+      this._newsItems = await this._getNewsItems(itemsApiUrl);
+      this._renderNews();
     } catch (error) {
       console.error("Error loading news", error);
       this._setContent(wpNewsListing.noRecordHtml);
     }
+
+    // Items are in the DOM now, so news-list.js can bind to them
+    await this._loadNewsViewer();
   }
 
   // Generic GET request returning JSON
@@ -82,79 +84,39 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
     return data.value || [];
   }
 
-  // Get Category choice values (listing still loads if this fails)
-  private async _getCategories(apiUrl: string): Promise<string[]> {
-    try {
-      const data: any = await this._getJson(apiUrl);
-      return data.Choices || [];
-    } catch (error) {
-      console.error("Error loading categories", error);
-      return [];
-    }
+  // Render news items in the sidebar list
+  private _renderNews(): void {
+    this._setContent(this._buildListingHtml(this._newsItems));
   }
 
-  // Populate the category dropdown
-  private _renderCategories(categories: string[]): void {
-    const menu: Element | null = this.domElement.querySelector('.sa-filter-dropdown .dropdown-menu');
-    if (menu === null) {
-      return;
-    }
-
-    let html: string = wpNewsListing.categoryItemHtml(ALL_CATEGORIES);
-    for (let i = 0; i < categories.length; i++) {
-      html += wpNewsListing.categoryItemHtml(escape(categories[i]));
-    }
-    menu.innerHTML = html;
-  }
-
-  // Handle category selection (event delegation on the dropdown menu)
-  private _bindCategoryFilter(): void {
-    const menu: Element | null = this.domElement.querySelector('.sa-filter-dropdown .dropdown-menu');
-    if (menu === null) {
-      return;
-    }
-
-    menu.addEventListener('click', (event: Event) => {
-      const target: HTMLElement = event.target as HTMLElement;
-      const category: string | undefined = target.getAttribute('data-category') || undefined;
-      if (category) {
-        this._renderNews(category);
-      }
-    });
-  }
-
-  // Render news cards for the selected category
-  private _renderNews(category: string): void {
-    // Update the dropdown button label
-    const label: Element | null = this.domElement.querySelector('#dropdownMenuCategory .text-truncate');
-    if (label !== null) {
-      label.textContent = category;
-    }
-
-    const filteredItems: ISPList[] = category === ALL_CATEGORIES
-      ? this._newsItems
-      : this._newsItems.filter((item: ISPList) => item.Category === category);
-
-    this._setContent(this._buildListingHtml(filteredItems));
-  }
-
-  // Build news cards HTML
+  // Build news sidebar items HTML
   private _buildListingHtml(items: ISPList[]): string {
     if (!items.length) {
       return wpNewsListing.noRecordHtml;
     }
 
     const webUrl: string = this.context.pageContext.web.absoluteUrl;
-    const defaultImageUrl: string = `${webUrl}/SiteAssets/resources/images/DefaultImages/newsimage.png`;
+    const iconUrl: string = `${webUrl}/SiteAssets/resources/images/icons/quick-links/quick-link-1.png`;
     let html: string = "";
 
     for (let i = 0; i < items.length; i++) {
       const item: ISPList = items[i];
+      const content: string = item.MainContent || "";
+
+      // A document link inside MainContent is shown as a preview, otherwise the text is shown
+      const doc: IDocumentLink = this._getDocumentLink(content);
+      const type: string = doc.type || 'article';
+
       const view: INewsCardView = {
+        id: item.Id,
+        type: type,
         title: escape(item.Title || ""),
-        description: escape(this._getPlainText(item.ShortDescription || "")),
-        imageUrl: this._getImageUrl(item, "News") || defaultImageUrl,
-        detailsUrl: `${webUrl}/SitePages/NewsDetails.aspx?NewsDetailID=${item.Id}&env=WebViewList`
+        tag: escape(item.Category || ""),
+        date: escape(this._formatDate(item.PublishedDate)),
+        src: escape(doc.src),
+        fileTypeLabel: doc.label || 'Article',
+        iconUrl: iconUrl,
+        contentHtml: type === 'article' ? content : ""
       };
       html += wpNewsListing.cardHtml(view);
     }
@@ -162,51 +124,80 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
     return html;
   }
 
-  // Update the listing container
+  // Update the news list container
   private _setContent(html: string): void {
-    const container: Element | null = this.domElement.querySelector('#IdNewsList');
+    const container: Element | null = this.domElement.querySelector('#newsList');
     if (container !== null) {
       container.innerHTML = html;
     }
   }
 
-  // Convert rich text HTML to plain text
-  private _getPlainText(html: string): string {
+  // Find the first link inside the MainContent HTML (same idea as the home page: every http/https link is previewed)
+  private _getDocumentLink(html: string): IDocumentLink {
+    const result: IDocumentLink = { type: "", src: "", label: "" };
     if (!html) {
-      return "";
+      return result;
     }
+
     const doc: Document = new DOMParser().parseFromString(html, "text/html");
-    return (doc.body.textContent || "")
-      .replace(/\u200B/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
+    const links: NodeListOf<HTMLAnchorElement> = doc.querySelectorAll('a[href]');
+
+    for (let i = 0; i < links.length; i++) {
+      let url: URL;
+      try {
+        url = new URL(links[i].getAttribute('href') || "", this.context.pageContext.web.absoluteUrl);
+      } catch (e) {
+        continue;
+      }
+
+      // Only http and https links are allowed
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        continue;
+      }
+
+      const fileUrl: string = this._getFileUrl(url);
+      const match: RegExpExecArray | null = /\.([a-z0-9]+)$/i.exec(new URL(fileUrl).pathname);
+      const ext: string = match ? match[1].toLowerCase() : "";
+
+      if (/^(png|jpe?g|gif|webp|svg)$/.test(ext)) {
+        return { type: 'image', src: fileUrl, label: 'Image' };
+      }
+
+      // Sharing links look like /:b:/s/Site/... where b = PDF
+      const isPdf: boolean = ext === 'pdf' || /^\/:b:\//i.test(url.pathname);
+      return { type: 'file', src: this._getPreviewUrl(fileUrl), label: isPdf ? 'PDF File' : 'Document' };
+    }
+
+    return result;
   }
 
-  // Resolve image URL from SharePoint Image column JSON
-  private _getImageUrl(item: ISPList, listUrlName: string): string {
-    if (!item.NewsImage) {
+  // Library view links (AllItems.aspx?...&id=/path/file.pdf) keep the real path in "id"
+  private _getFileUrl(url: URL): string {
+    const filePath: string | null = url.searchParams.get('id');
+    return filePath ? window.location.origin + encodeURI(filePath) : url.href;
+  }
+
+  // Office files need the embed view to render inside an iframe
+  private _getPreviewUrl(fileUrl: string): string {
+    const ext: string = (fileUrl.split('?')[0].split('.').pop() || '').toLowerCase();
+    const separator: string = fileUrl.indexOf('?') > -1 ? '&' : '?';
+
+    if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].indexOf(ext) > -1) {
+      return fileUrl + separator + 'action=embedview';
+    }
+    return ext === 'pdf' ? fileUrl + separator + 'web=1' : fileUrl;
+  }
+
+  // Format date like "May 20, 2024"
+  private _formatDate(value?: string): string {
+    if (!value) {
       return "";
     }
-
-    try {
-      const img: any = JSON.parse(item.NewsImage);
-      const webUrl: string = this.context.pageContext.web.absoluteUrl;
-
-      // Image stored in Site Assets (serverRelativeUrl provided)
-      if (img.serverRelativeUrl) {
-        const origin: string = img.serverUrl || window.location.origin;
-        return origin + encodeURI(img.serverRelativeUrl);
-      }
-
-      // Image stored as list item attachment (only fileName provided)
-      if (img.fileName) {
-        return `${webUrl}/Lists/${listUrlName}/Attachments/${item.Id}/${encodeURIComponent(img.fileName)}`;
-      }
-    } catch (e) {
-      console.error("Unable to parse NewsImage", e);
+    const date: Date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return "";
     }
-
-    return "";
+    return date.toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' });
   }
 
   public async onInit(): Promise<void> {
@@ -214,6 +205,17 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
     return this._getEnvironmentMessage().then(message => {
       //this._environmentMessage = message;
     });
+  }
+
+  // Load jQuery and news-list.js (selection, viewer, loader, back button)
+  private async _loadNewsViewer(): Promise<void> {
+    const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+    try {
+      await SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-3.6.0.js`, { globalExportsName: 'jQuery' });
+      await SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/news-list.js`);
+    } catch (error) {
+      console.error("Error loading news viewer script", error);
+    }
   }
 
   // private _loadHome(): void {
@@ -225,16 +227,17 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
   private _loadCSS(): void {
     const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+    // Load CSS files in the same order as the HTML page
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/bootstrap.min.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/jquery-ui.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/variable.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/font-size.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/custom.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/list.css`);
-    // // Load all CSS files in parallel
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/variable.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/bootstrap.min.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/jquery-ui.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/font-size.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/custom.css`);
-    
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/sp-custom.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/news-list.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/sp-custom.css`);
+
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/home.css`);
 
     // // Load scripts sequentially with proper dependency handling
