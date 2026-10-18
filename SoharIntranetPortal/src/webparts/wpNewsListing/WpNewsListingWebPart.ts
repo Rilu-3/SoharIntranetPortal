@@ -67,6 +67,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
     // Items are in the DOM now, so news-list.js can bind to them
     await this._loadNewsViewer();
+    
   }
 
   // Generic GET request returning JSON
@@ -202,9 +203,6 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
   public async onInit(): Promise<void> {
     await this._loadCSS();
-    return this._getEnvironmentMessage().then(message => {
-      //this._environmentMessage = message;
-    });
   }
 
   // Load jQuery and news-list.js (selection, viewer, loader, back button)
@@ -218,63 +216,27 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
     }
   }
 
-  // private _loadHome(): void {
-  //   const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+  
 
-  //   SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/common.js`)
-  //     .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/home.js`));
-  // }
 
-  private _loadCSS(): void {
+
+
+   private _loadCSS(): void {
     const baseUrl: string = this.context.pageContext.web.absoluteUrl;
     // Load CSS files in the same order as the HTML page
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/news-list.css`);
+    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/list.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/bootstrap.min.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/jquery-ui.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/variable.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/font-size.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/custom.css`);
-    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/list.css`);
-    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/news-list.css`);
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/sp-custom.css`);
 
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/home.css`);
-
-    // // Load scripts sequentially with proper dependency handling
-    // SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-3.6.0.js`)
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-ui.js`))
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/bootstrap.bundle.min.js`))
-    //   //.then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery.marquee.min.js`))
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/swiper-bundle.min.js`))
-    //   .then(() => this._loadHome());
+    
   }
 
-  private _getEnvironmentMessage(): Promise<string> {
-    if (!!this.context.sdks.microsoftTeams) { // running in Teams, office.com or Outlook
-      return this.context.sdks.microsoftTeams.teamsJs.app.getContext()
-        .then(context => {
-          let environmentMessage: string = '';
-          switch (context.app.host.name) {
-            case 'Office': // running in Office
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentOffice : strings.AppOfficeEnvironment;
-              break;
-            case 'Outlook': // running in Outlook
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentOutlook : strings.AppOutlookEnvironment;
-              break;
-            case 'Teams': // running in Teams
-            case 'TeamsModern':
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentTeams : strings.AppTeamsTabEnvironment;
-              break;
-            default:
-              environmentMessage = strings.UnknownEnvironment;
-          }
-
-          return environmentMessage;
-        });
-    }
-
-    return Promise.resolve(this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentSharePoint : strings.AppSharePointEnvironment);
-  }
 
   protected get dataVersion(): Version {
     return Version.parse('1.0');
