@@ -235,6 +235,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
     // Sets the initial count
     this._applyNewsFilters(items);
+     this._bindFilteredKeyNav();
   }
 
   private _applyNewsFilters(items: HTMLElement[]): void {
@@ -259,7 +260,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
         if (!firstVisible) {
           firstVisible = item;
         }
-        if (item.classList.contains('active') || item.getAttribute('aria-selected') === 'true') {
+        if (item.classList.contains('is-active')) {
           selectedStillVisible = true;
         }
       }
@@ -267,7 +268,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
 
     const count: Element | null = this.domElement.querySelector('#newsCount');
     if (count) {
-      count.textContent = String(visible);
+       count.textContent = visible + (visible === 1 ? ' item' : ' items');
     }
 
     // "No records found" message
@@ -277,7 +278,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
       if (old) {
         old.parentNode!.removeChild(old);
       }
-      if (visible === 0) {
+          if (visible === 0 && items.length > 0) {
         list.insertAdjacentHTML(
           'beforeend',
           `<div class="p-3 news-no-result"><p class="text-color-desc text-sm">No records found</p></div>`
@@ -285,11 +286,99 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
       }
     }
 
-    // If the selected item was filtered out, select the first visible one
-    // (only after news-list.js has loaded, otherwise the click does nothing)
-    if (firstVisible && !selectedStillVisible && this._viewerLoaded) {
-      firstVisible.click();
+      // Only after news-list.js has loaded, otherwise its click handlers don't exist yet
+    if (this._viewerLoaded && items.length > 0) {
+      if (visible === 0) {
+        this._clearDetailPanel();
+      } else if (!selectedStillVisible && firstVisible) {
+        this._selectItem(firstVisible);
+      }
     }
+  }
+
+    // Click an item through the script's own handler. On mobile that handler scrolls
+  // the page down to the detail panel, so the scroll position is restored afterwards.
+  private _selectItem(item: HTMLElement): void {
+    const y: number = window.pageYOffset;
+    item.click();
+    window.scrollTo(0, y);
+  }
+
+  // Empty state for the right panel (uses the element ids from news-list.js)
+  private _clearDetailPanel(): void {
+    const root: HTMLElement = this.domElement;
+
+    const items: NodeListOf<Element> = root.querySelectorAll('.news-list-item');
+    for (let i = 0; i < items.length; i++) {
+      items[i].classList.remove('is-active');
+      items[i].setAttribute('aria-selected', 'false');
+      items[i].setAttribute('tabindex', '-1');
+    }
+
+    const detail: Element | null = root.querySelector('#newsDetail');
+    if (detail) { detail.removeAttribute('aria-labelledby'); }
+
+    const setText = (selector: string, text: string): void => {
+      const el: Element | null = root.querySelector(selector);
+      if (el) { el.textContent = text; }
+    };
+    setText('#newsDetailTitle', 'No news found');
+    setText('#newsDetailTag', '');
+    setText('#newsDetailDate', '');
+
+    const sep: HTMLElement | null = root.querySelector('#newsDetailSep');
+    if (sep) { sep.style.display = 'none'; }
+
+    ['#newsOpenLink', '#newsDownloadLink', '#newsViewerHint', '#newsDetailLoader'].forEach((selector: string) => {
+      const el: Element | null = root.querySelector(selector);
+      if (el) { el.classList.add('d-none'); }
+    });
+
+    const body: Element | null = root.querySelector('#newsDetailBody');
+    if (body) {
+      body.className = 'news-detail-body';
+      body.innerHTML = '<p class="news-detail-empty">No news matches the selected filters.</p>';
+    }
+  }
+
+  // The script's arrow-key handler loops over ALL items, including filtered-out ones.
+  // This capture listener runs first and moves only between the visible items.
+  private _bindFilteredKeyNav(): void {
+    const list: Element | null = this.domElement.querySelector('#newsList');
+    if (!list) {
+      return;
+    }
+
+    list.addEventListener('keydown', (e: Event) => {
+      const key: string = (e as KeyboardEvent).key;
+      const current: HTMLElement | null = (e.target as HTMLElement).closest('.news-list-item') as HTMLElement | null;
+      if (!current || ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].indexOf(key) === -1) {
+        return;
+      }
+
+      e.stopPropagation(); // keeps the script's own handler from running
+      e.preventDefault();
+
+      const visible: HTMLElement[] = Array.prototype.slice.call(list.querySelectorAll('.news-list-item:not(.d-none)'));
+      if (!visible.length) {
+        return;
+      }
+
+      const index: number = visible.indexOf(current);
+      let next: HTMLElement;
+      if (key === 'Home') {
+        next = visible[0];
+      } else if (key === 'End') {
+        next = visible[visible.length - 1];
+      } else if (key === 'ArrowDown' || key === 'ArrowRight') {
+        next = visible[(index + 1) % visible.length];
+      } else {
+        next = visible[(index - 1 + visible.length) % visible.length];
+      }
+
+      this._selectItem(next);
+      try { next.focus({ preventScroll: true }); } catch (err) { next.focus(); }
+    }, true); // true = capture phase
   }
 
   // ---------- Document link helpers ----------
