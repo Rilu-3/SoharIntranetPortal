@@ -2,8 +2,9 @@ export interface INewsCardView {
   id: number;
   type: string;
   title: string;
-  tag: string;
-  date: string;
+  tag: string;          // used as Category
+  date: string;         // display date (already formatted)
+  published: string;    // raw ISO published date, e.g. "2025-03-14T09:30:00Z"
   src: string;
   fileTypeLabel: string;
   iconUrl: string;
@@ -12,7 +13,54 @@ export interface INewsCardView {
 
 export default class wpNewsListing {
 
-  // Page wrapper (breadcrumb + sidebar list + detail panel)
+  private static readonly months: string[] = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  // ---------- Filter helpers ----------
+
+  public static filterItemHtml(value: string, label: string): string {
+    return `<li><a class="dropdown-item" href="#" data-interception="off" data-value="${value}">${label}</a></li>`;
+  }
+
+  public static categoryItemHtml(categories: string[]): string {
+    return wpNewsListing.filterItemHtml("All", "All") +
+      categories.map(c => wpNewsListing.filterItemHtml(c, c)).join("");
+  }
+
+  public static yearItemHtml(years: number[]): string {
+    return wpNewsListing.filterItemHtml("All", "All") +
+      years.map(y => wpNewsListing.filterItemHtml(String(y), String(y))).join("");
+  }
+
+  public static monthItemHtml(): string {
+    return wpNewsListing.filterItemHtml("All", "All") +
+      wpNewsListing.months.map((m, i) => wpNewsListing.filterItemHtml(String(i + 1), m)).join("");
+  }
+
+  private static filterDropdownHtml(resourceUrl: string, key: string, label: string, itemsHtml: string): string {
+    return `
+                  <div class="dropdown sa-filter-dropdown" data-filter="${key}">
+                    <button
+                      class="sa-btn sa-filter-dropdown-btn dropdown-toggle d-flex align-items-center gap-1 text-color-neutral text-sm font-normal"
+                      type="button" id="dropdownMenu${label}" data-bs-toggle="dropdown" aria-expanded="false">
+                      <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <img src="${resourceUrl}/images/icons/filter.png" alt="Filter" />
+                        <span>${label}:</span>
+                      </div>
+                      <div class="flex-grow-1 overflow-hidden">
+                        <p class="text-truncate text-start filter-selected-text">All</p>
+                      </div>
+                    </button>
+                    <ul class="dropdown-menu text-sm font-normal" id="${key}FilterList" aria-labelledby="dropdownMenu${label}">
+                      ${itemsHtml}
+                    </ul>
+                  </div>`;
+  }
+
+  // ---------- Page wrapper ----------
+
   public static wrapperHtml(resourceUrl: string, homeUrl: string, content: string): string {
     return `
       <div class="main-wrapper w-100 float-start min-h-screen-wrapper">
@@ -39,6 +87,14 @@ export default class wpNewsListing {
                   </div>
                   <p class="font-bold font-bold text-lg md-text-xl text-color-primary">NEWS</p>
                 </div>
+
+                <!-- Filters: Category, Year, Month -->
+                <div class="d-flex align-items-center gap-2 flex-shrink-0 filter-area-wrapper">
+                  ${wpNewsListing.filterDropdownHtml(resourceUrl, "category", "Category", wpNewsListing.categoryItemHtml([]))}
+                  ${wpNewsListing.filterDropdownHtml(resourceUrl, "year", "Year", wpNewsListing.yearItemHtml([]))}
+                  ${wpNewsListing.filterDropdownHtml(resourceUrl, "month", "Month", wpNewsListing.monthItemHtml())}
+                </div>
+
               </div>
               <div class="row gy-4">
 
@@ -138,7 +194,8 @@ export default class wpNewsListing {
     return `
                   <div class="news-list-item" id="news-${data.id}" role="tab" aria-controls="newsDetail"
                     data-type="${data.type}" data-title="${data.title}"
-                    data-tag="${data.tag}" data-date="${data.date}"${srcAttr}>
+                    data-tag="${data.tag}" data-date="${data.date}"
+                    data-published="${data.published}"${srcAttr}>
                     <div class="d-flex flex-grow-1 align-items-center gap-3 min-w-0">
                       <div class="news-icon">
                         <img src="${data.iconUrl}" alt="">
