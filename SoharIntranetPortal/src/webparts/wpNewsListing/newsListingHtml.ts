@@ -138,6 +138,7 @@ export default class wpNewsListing {
                           </svg>
                           <span>Open</span>
                         </a>
+                        <!--
                         <a class="news-action-btn news-action-btn--primary d-none" id="newsDownloadLink" href="#" download>
                           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
                             <path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11" stroke="currentColor" stroke-width="1.6"
@@ -145,6 +146,7 @@ export default class wpNewsListing {
                           </svg>
                           <span>Download</span>
                         </a>
+                        -->
                       </div>
                     </div>
                     <p class="news-viewer-hint d-none" id="newsViewerHint">
