@@ -998,55 +998,79 @@ private async loadEvents(
 }
 
 private convertEventTimeToUserLocal(
+
   eventDate: Date,
+
   timeValue: string,
+
   userTimeZone: string
+
 ): string {
+ 
   if (!timeValue) {
+
     return '';
-  }
 
+  }
+ 
   const match = String(timeValue).trim().match(
+
     /^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)$/i
+
   );
-
+ 
   if (!match) {
-    console.warn('Unexpected time format:', timeValue);
-    return timeValue;
-  }
 
+    return timeValue;
+
+  }
+ 
   let hours = Number(match[1]);
+
   const minutes = Number(match[2] || 0);
+
   const period = match[3].toUpperCase();
-
+ 
   if (hours < 1 || hours > 12 || minutes > 59) {
+
     return timeValue;
-  }
 
+  }
+ 
   if (period === 'PM' && hours !== 12) {
+
     hours += 12;
+
   } else if (period === 'AM' && hours === 12) {
+
     hours = 0;
+
   }
+ 
+  const date = new Date(eventDate);
+ 
+  if (isNaN(date.getTime())) {
 
-  const totalMinutes = hours * 60 + minutes + 90;
+    return '';
 
-  const convertedHours = Math.floor(totalMinutes / 60) % 24;
-  const convertedMinutes = totalMinutes % 60;
+  }
+ 
+  date.setHours(hours, minutes, 0, 0);
+ 
+  return date.toLocaleTimeString('en-US', {
 
-  const finalPeriod = convertedHours >= 12 ? 'PM' : 'AM';
-  const displayHours = convertedHours % 12 || 12;
+    timeZone: userTimeZone,
 
-  const formattedHours = displayHours < 10
-    ? '0' + displayHours
-    : String(displayHours);
+    hour: '2-digit',
 
-  const formattedMinutes = convertedMinutes < 10
-    ? '0' + convertedMinutes
-    : String(convertedMinutes);
+    minute: '2-digit',
 
-  return `${formattedHours}:${formattedMinutes} ${finalPeriod}`;
+    hour12: true
+
+  });
+
 }
+ 
 
   private async loadOrganizationalEventDates(year: number, month: number): Promise<void> {
     const siteUrl = this.context.pageContext.web.absoluteUrl;
