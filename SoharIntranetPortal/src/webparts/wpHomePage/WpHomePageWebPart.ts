@@ -146,6 +146,10 @@ export default class WpHomePageWebPart extends BaseClientSideWebPart<IWpHomePage
   private quickLinksCache: IQuickLinksList[] = [];
   private favouritesCache: { Id: number; LinkId: number }[] = [];
 
+  private get webRelativeUrl(): string {
+  return this.context.pageContext.web.serverRelativeUrl.replace(/\/$/, '');
+}
+
   // ==================== WAIT FOR LIBRARIES (loaded by extension) ====================
 
 private waitForLibraries(timeout: number = 20000): Promise<void> {
@@ -398,6 +402,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
  
 
     const baseUrl = this.context.pageContext.web.absoluteUrl;
+    const resourceUrl = `${baseUrl}/SiteAssets/resources`;
     const newsarrowIconUrl = `${baseUrl}/SiteAssets/resources/images/icons/arrow-right-short.svg`;
     const arrowIconUrl = `${baseUrl}/SiteAssets/resources/images/icons/arrow-right-short.svg`;
 
@@ -417,14 +422,20 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
     this.domElement.innerHTML = Wrapper.wrapperHtml;
         this.domElement.querySelector('#quick-links-container')!.innerHTML = QuickLinks.allElementsHtml;
     this.domElement.querySelector('#banner-container')!.innerHTML = BannerTemplate.bannerHtml;
-    this.domElement.querySelector('#announcement-offer-container')!.innerHTML = AnnouncementOffer.allElementsHtml;
-    this.domElement.querySelector('#news-container')!.innerHTML = NewsCentre.allElementsHtml;
+    this.domElement.querySelector('#announcement-offer-container')!.innerHTML = AnnouncementOffer.allElementsHtml.replace(/__RESOURCE_URL__/g, resourceUrl);
+    this.domElement.querySelector('#news-container')!.innerHTML = NewsCentre.allElementsHtml.replace(/__RESOURCE_URL__/, resourceUrl);
     this.domElement.querySelector('#upcoming-events-container')!.innerHTML = UpcomingEventsTemplate.allElementsHtml;
-    this.domElement.querySelector('#social-media-container')!.innerHTML = SocialMedia.allElementsHtml;
-    this.domElement.querySelector('#birthday-container')!.innerHTML = Birthday.allElementsHtml;
-    this.domElement.querySelector('#media-gallery-container')!.innerHTML = MediaGalleryTemplate.allElementsHtml;
+    this.domElement.querySelector('#social-media-container')!.innerHTML = SocialMedia.allElementsHtml.replace(/__RESOURCE_URL__/, resourceUrl);
+    this.domElement.querySelector('#birthday-container')!.innerHTML = Birthday.allElementsHtml.replace(/__RESOURCE_URL__/, resourceUrl);
+    this.domElement.querySelector('#media-gallery-container')!.innerHTML = MediaGalleryTemplate.allElementsHtml.replace(/__RESOURCE_URL__/g, resourceUrl);
 
     // 2. Static links
+          const mediaGalleryViewAll = this.domElement.querySelector('#media-gallery-view-all') as HTMLAnchorElement;
+          console.log(mediaGalleryViewAll)
+    if (mediaGalleryViewAll) {
+      mediaGalleryViewAll.href = `${baseUrl}/SitePages/Media-Gallery.aspx?env=WebViewList`;
+  }
+
     const birthdayViewAll = this.domElement.querySelector('.birthday-view-all') as HTMLAnchorElement;
     if (birthdayViewAll) {
       birthdayViewAll.href = `${baseUrl}/SitePages/Upcoming-Birthdys.aspx?env=WebViewList`;
@@ -434,6 +445,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
     if (birthdayArrow) {
       birthdayArrow.src = `${baseUrl}/SiteAssets/resources/images/icons/arrow-right-short.svg`;
     }
+
 
     this.newsCentreSetupViewAll(newsarrowIconUrl);
     this.setupViewAllLink(arrowIconUrl);
@@ -1307,6 +1319,10 @@ private convertEventTimeToUserLocal(
     const organizationalEvents = this.getOrganizationalEvents();
 
     let html = UpcomingEventsTemplate.allElementsHtml;
+
+    const resourceUrl = `${baseUrl}/SiteAssets/resources`;
+
+    html = html.replace(/__RESOURCE_URL__/g, resourceUrl);
     html = html.replace(/__KEY_ARROW_RIGHT_SHORT__/g, arrowRightShort);
     html=html.replace(/__KEY_URL_UPCOMING__/g,UpcomingListingPage);
 
@@ -1621,7 +1637,7 @@ if (formattedMatch) {
         imageData = typeof item.Image === 'string' ? JSON.parse(item.Image) : item.Image;
       }
 
-      const defaultImageUrl = '/sites/DevPortal/SiteAssets/resources/images/bannerDefault/banner-1.png';
+     const defaultImageUrl = `${this.webRelativeUrl}/SiteAssets/resources/images/bannerDefault/banner-1.png`;
       const imageUrl = imageData?.serverRelativeUrl || defaultImageUrl;
 
       const singleElementHtml = BannerTemplate.singleElementHtml
@@ -1699,6 +1715,7 @@ private async _getMediaGalleryItems(): Promise<void> {
 }
  private _renderMediaGallery(galleryItems: IMediaGalleryItem[]): void {
   let allElementsHtml: string = '';
+
 
   galleryItems.forEach((item: IMediaGalleryItem) => {
 
@@ -1796,6 +1813,7 @@ private async _getMediaGalleryItems(): Promise<void> {
 private async _renderAnnouncementsAsync(apiUrl: string): Promise<void> {
     try {
       const baseUrl = this.context.pageContext.web.absoluteUrl;
+      
       const imageUrl: string = `${baseUrl}/SiteAssets/resources/images/DefaultImages/announcement-icon.png`;
       const data: IAnnouncement[] = await this._getAnnouncementsData(apiUrl);
  
