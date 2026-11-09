@@ -767,9 +767,14 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
     return (value || '').trim().toLowerCase();
   }
 
-  private newsCentreEscapeHtml(value: string): string {
-    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-  }
+private newsCentreEscapeHtml(value: any): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
 
     // Injects the modal and handles clicks on links inside the description
 private newsCentreSetupDocumentPreview(): void {
@@ -1640,11 +1645,16 @@ if (formattedMatch) {
      const defaultImageUrl = `${this.webRelativeUrl}/SiteAssets/resources/images/bannerDefault/banner-1.png`;
       const imageUrl = imageData?.serverRelativeUrl || defaultImageUrl;
 
-      const singleElementHtml = BannerTemplate.singleElementHtml
-        .replace('__KEY_BANNER_IMAGE__', imageUrl)
-        .replace(/__KEY_BANNER_TITLE__/g, item.Title || '')
-        .replace('__KEY_BANNER_DESCRIPTION__', item.Description || '');
-
+    const singleElementHtml = BannerTemplate.singleElementHtml
+  .replace('__KEY_BANNER_IMAGE__', imageUrl)
+  .replace(
+    /__KEY_BANNER_TITLE__/g,
+    () => this.newsCentreEscapeHtml(item.Title)
+  )
+  .replace(
+    '__KEY_BANNER_DESCRIPTION__',
+    () => this.newsCentreEscapeHtml(item.Description)
+  );
       allElementsHtml += singleElementHtml;
     });
 
@@ -1747,11 +1757,10 @@ private async _getMediaGalleryItems(): Promise<void> {
 
         const imageUrl = item.FileRef;
 
-        modalElementsHtml += `
-          <div class="swiper-slide gallery-swiper-slide">
-            <img src="${imageUrl}" alt="${item.Caption || item.Title || ''}" />
-          </div>
-        `;
+      modalElementsHtml += `
+        <div class="swiper-slide gallery-swiper-slide">
+          <img src="${imageUrl}" alt="${this.newsCentreEscapeHtml(item.Caption || item.Title || '')}"/>
+         </div>`;
       });
 
       modalWrapper.innerHTML = modalElementsHtml;
@@ -1839,8 +1848,8 @@ private async _renderAnnouncementsAsync(apiUrl: string): Promise<void> {
         const singleElementHtml = AnnouncementOffer.singleElementHtml
           .replace(/__KEY__ANNOUNCEMENTOFFER__LINK__/g,  detailsurl)
           .replace("__KEY__ANNOUNCEMENTOFFER__ICON__", imageUrl)
-          .replace("__KEY__ANNOUNCEMENTOFFER__TITLE__", item.Title)
-          .replace("__KEY__ANNOUNCEMENTOFFER__DESCRIPTION__", description)
+          .replace("__KEY__ANNOUNCEMENTOFFER__TITLE__",() => this.newsCentreEscapeHtml(item.Title))
+          .replace("__KEY__ANNOUNCEMENTOFFER__DESCRIPTION__",() => this.newsCentreEscapeHtml(description))
           .replace("__KEY__ANNOUNCEMENTOFFER__DATE__", startdate);
  
         allElementsHtml += singleElementHtml;
@@ -1871,8 +1880,8 @@ private async _renderAnnouncementsAsync(apiUrl: string): Promise<void> {
         const singleElementHtml = AnnouncementOffer.singleElementHtml
           .replace(/__KEY__ANNOUNCEMENTOFFER__LINK__/g,  detailsurl)
           .replace("__KEY__ANNOUNCEMENTOFFER__ICON__", imageUrl)
-          .replace("__KEY__ANNOUNCEMENTOFFER__TITLE__", item.Title)
-          .replace("__KEY__ANNOUNCEMENTOFFER__DESCRIPTION__", description)
+          .replace("__KEY__ANNOUNCEMENTOFFER__TITLE__",() => this.newsCentreEscapeHtml(item.Title))
+          .replace("__KEY__ANNOUNCEMENTOFFER__DESCRIPTION__",() => this.newsCentreEscapeHtml(description))
           .replace("__KEY__ANNOUNCEMENTOFFER__DATE__", createddate);
  
         allElementsHtml += singleElementHtml;
@@ -2244,7 +2253,7 @@ private async _renderNewJoinersAsync(apiUrl: string): Promise<void> {
 
       const singleElementHtml = QuickLinks.singleElementHtml
         .replace(/__KEY_URL_IMGICON__/, imageUrl)
-        .replace(/__KEY_DATA_TITLE__/g, item.Title || '')
+        .replace(/__KEY_DATA_TITLE__/g,() => this.newsCentreEscapeHtml(item.Title))
         .replace(/__KEY_URL_LINK__/, item.URL?.Url || '#')
         // .replace(/__KEY_URL_TARGET__/, '_blank')
         .replace(/__KEY_DATA_FAVOURITE__/, favouriteAttribute);
@@ -2270,7 +2279,7 @@ private async _renderNewJoinersAsync(apiUrl: string): Promise<void> {
       optionsHtml += `
         <label class="favourite-option">
           <input type="checkbox" value="${item.Id}" ${isFavourite ? 'checked' : ''}>
-          <span>${item.Title}</span>
+          <span>${this.newsCentreEscapeHtml(item.Title)}</span>
         </label>
       `;
     });
@@ -2593,7 +2602,7 @@ private async _renderNewJoinersAsync(apiUrl: string): Promise<void> {
 
         .replace(/__KEY_URL_IMG__/g, imageUrl)
 
-        .replace(/__KEY_TITLE__/g, item.Title)
+        .replace(/__KEY_TITLE__/g,() => this.newsCentreEscapeHtml(item.Title))
 
         .replace(/__KEY_MONTH__/g, month)
 
