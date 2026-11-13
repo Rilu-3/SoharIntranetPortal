@@ -37,11 +37,17 @@ interface IBannerItem {
 interface IMediaGalleryItem {
   Id: number;
   Title: string;
-  Caption: string;
+  GalleryTitle?: string;
   Status: string;
   SortOrder: number;
   FileLeafRef: string;
   FileRef: string;
+  SourceSiteUrl?: string;
+}
+interface IMediaGallerySite {
+  Title: string;
+  SortOrder: number;
+  Status: string;
 }
 
 // Interface used for both Outlook My Events and SharePoint Organizational Events
@@ -431,7 +437,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
 
     // 2. Static links
           const mediaGalleryViewAll = this.domElement.querySelector('#media-gallery-view-all') as HTMLAnchorElement;
-          console.log(mediaGalleryViewAll)
+        
     if (mediaGalleryViewAll) {
       mediaGalleryViewAll.href = `${baseUrl}/SitePages/Media-Gallery.aspx?env=WebViewList`;
   }
@@ -999,7 +1005,7 @@ private async loadEvents(
 
 private convertEventTimeToUserLocal(
 
-  eventDate: Date,
+  eventDate: string,
 
   timeValue: string,
 
@@ -1694,66 +1700,119 @@ if (formattedMatch) {
 
   // ==================== MEDIA GALLERY ====================
 
-private async _getMediaGalleryItems(): Promise<void> {
-  try {
-    const siteUrl =
-      'https://soharaluminium5.sharepoint.com/sites/Communication';
+  private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
+  const webUrl = this.context.pageContext.web.absoluteUrl;
 
-    const url =
-  `${siteUrl}/_api/web/lists/getbytitle('Media_Gallery')/items` +
-  `?$select=Id,Title,FileLeafRef,FileRef,Status,SortOrder,Created` +
+  const configUrl =
+  `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
+  `?$select=Title,SortOrder,Status` +
   `&$filter=Status eq 'Active'` +
-  `&$orderby=SortOrder asc,Created desc`;
+  `&$orderby=SortOrder asc`;
 
-    const response =
-      await this.context.spHttpClient.get(
-        url,
-        SPHttpClient.configurations.v1,
-        {
-          headers: {
-            'Accept': 'application/json;odata=nometadata'
+  const response = await this.context.spHttpClient.get(
+    configUrl,
+    SPHttpClient.configurations.v1,
+    {
+      headers: {
+        'Accept': 'application/json;odata=nometadata'
+      }
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `MediaGallerySites request failed: ${response.status}`
+    );
+  }
+
+  const data = await response.json();
+
+  return data.value as IMediaGallerySite[];
+}
+
+
+private async _getMediaGalleryItems(): Promise<void> {
+  const allGalleryItems: IMediaGalleryItem[] = [];
+
+  try {
+    // Step 1: Get active sites from DevPortal
+    const activeSites = await this._getMediaGallerySites();
+
+    const webUrl = this.context.pageContext.web.absoluteUrl;
+
+    // Step 2: Fetch gallery items from each active site
+    for (const site of activeSites) {
+      try {
+        const sourceSiteUrl = new URL(site.Title, webUrl).href.replace(/\/$/, '');
+
+        const galleryUrl =
+          `${sourceSiteUrl}/_api/web/lists/getbytitle('Media_Gallery')/items` +
+          `?$select=Id,Title,GalleryTitle,FileLeafRef,FileRef,Status,SortOrder,Created` +
+          `&$filter=Status eq 'Active'` +
+          `&$orderby=SortOrder asc,Created desc`;
+         
+        const response = await this.context.spHttpClient.get(
+          galleryUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              'Accept': 'application/json;odata=nometadata'
+            }
           }
-        }
-      );
+        );
 
-    if (!response.ok) {
-      throw new Error(
-        `Media Gallery request failed: ${response.status}`
-      );
+        if (!response.ok) {
+          console.error(
+            `Gallery request failed for ${sourceSiteUrl}: ${response.status}`
+          );
+          continue;
+        }
+
+        const data = await response.json();
+
+        const siteItems: IMediaGalleryItem[] = data.value.map(
+          (item: IMediaGalleryItem) => ({
+            ...item,
+            SourceSiteUrl: sourceSiteUrl
+          })
+        );
+
+        allGalleryItems.push(...siteItems);
+
+      } catch (siteError) {
+        console.error(
+          `Error loading gallery from ${site.Title}:`,
+          siteError
+        );
+      }
     }
 
-    const data = await response.json();
 
-    const galleryItems: IMediaGalleryItem[] =
-      data.value.sort(
-        (a: IMediaGalleryItem, b: IMediaGalleryItem) =>
-          a.SortOrder - b.SortOrder
-      );
-
-    console.log('Media Gallery Items:', galleryItems);
-
-    this._renderMediaGallery(galleryItems);
+    this._renderMediaGallery(allGalleryItems);
 
   } catch (error) {
     console.error('Error loading Media Gallery:', error);
 
-    const galleryWrapper =
-      this.domElement.querySelector(
-        '.gallery-swiper .swiper-wrapper'
-      );
+    const galleryWrapper = this.domElement.querySelector(
+      '.gallery-swiper .swiper-wrapper'
+    );
 
     if (galleryWrapper !== null) {
       galleryWrapper.innerHTML = MediaGalleryTemplate.noRecord;
     }
   }
 }
+
+
  private _renderMediaGallery(galleryItems: IMediaGalleryItem[]): void {
   let allElementsHtml: string = '';
 
 
   galleryItems.forEach((item: IMediaGalleryItem) => {
 
-    const imageUrl = item.FileRef;
+   const imageUrl = new URL(
+  item.FileRef,
+  item.SourceSiteUrl || this.context.pageContext.web.absoluteUrl).href;
 
     const singleElementHtml = MediaGalleryTemplate.singleElementHtml
       .replace('__KEY_GALLERY_IMAGE__', imageUrl)
@@ -1779,12 +1838,18 @@ private async _getMediaGalleryItems(): Promise<void> {
 
       galleryItems.forEach((item: IMediaGalleryItem) => {
 
-        const imageUrl = item.FileRef;
+       const imageUrl = new URL(
+      item.FileRef,
+      item.SourceSiteUrl || this.context.pageContext.web.absoluteUrl).href;
 
-      modalElementsHtml += `
-        <div class="swiper-slide gallery-swiper-slide">
-          <img src="${imageUrl}" alt="${this.newsCentreEscapeHtml(item.Caption || item.Title || '')}"/>
-         </div>`;
+     
+modalElementsHtml += `
+  <div class="swiper-slide gallery-swiper-slide">
+    <img
+      src="${this.newsCentreEscapeHtml(imageUrl)}"
+      alt="${this.newsCentreEscapeHtml(item.GalleryTitle || item.Title || '')}"
+    />
+  </div>`;
       });
 
       modalWrapper.innerHTML = modalElementsHtml;

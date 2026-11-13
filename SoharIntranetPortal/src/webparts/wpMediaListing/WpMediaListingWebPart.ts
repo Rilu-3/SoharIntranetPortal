@@ -24,13 +24,20 @@ export interface ISPLists {
 export interface ISPList {
   Id: number;
   Title: string;
+  GalleryTitle: string;
   Status: string;
   SortOrder: number;
   FileLeafRef: string;
   FileRef: string;
   Created: string;
+  SourceSiteUrl?: string;
 }
 
+export interface IMediaGallerySite {
+  Title: string;
+  SortOrder: number;
+  Status: string;
+}
 // Only media items with this status are displayed
 const PUBLISHED_STATUS: string = 'Active';
 const ALL_YEARS: string = 'All';
@@ -52,28 +59,73 @@ export default class WpMediaListingWebPart extends BaseClientSideWebPart<IWpMedi
   private _selectedYear: string = ALL_YEARS;
   private _selectedMonth: string = ALL_MONTHS;
 
-  public async render(): Promise<void> {
+
+public async render(): Promise<void> {
   const webUrl: string = this.context.pageContext.web.absoluteUrl;
   const resourceUrl: string = `${webUrl}/SiteAssets/resources`;
   const homeUrl: string = `${webUrl}/SitePages/Home.aspx?env=WebViewList`;
 
   // Show page header with loader until data is ready
-  this.domElement.innerHTML = wpMediaListing.wrapperHtml(resourceUrl, homeUrl, wpMediaListing.loadingHtml);
+  this.domElement.innerHTML = wpMediaListing.wrapperHtml(
+    resourceUrl,
+    homeUrl,
+    wpMediaListing.loadingHtml
+  );
+
   this._bindYearFilter();
   this._bindGalleryModal();
 
-  const communicationUrl: string = "https://soharaluminium5.sharepoint.com/sites/Communication";
-
-  const apiUrl: string = `${communicationUrl}/_api/web/lists/GetByTitle('Media_Gallery')/items?$select=Id,Title,Status,SortOrder,FileLeafRef,FileRef,Created&$filter=Status eq '${PUBLISHED_STATUS}'&$orderby=SortOrder asc,Created desc&$top=500`;
   try {
-    const items: ISPList[] = await this._getListData(apiUrl);
+    // Get all active sites from MediaGallerySites
+    const activeSites: IMediaGallerySite[] =
+      await this._getMediaGallerySites();
+
+    const allItems: ISPList[] = [];
+
+    // Fetch Media_Gallery items from each active site
+    for (const site of activeSites) {
+      try {
+        const siteUrl: URL = new URL(
+          site.Title,
+          this.context.pageContext.web.absoluteUrl
+        );
+
+        const sourceSiteUrl: string =
+          `${siteUrl.origin}${siteUrl.pathname.replace(/\/$/, '')}`;
+
+        const apiUrl: string =
+          `${sourceSiteUrl}/_api/web/lists/getbytitle('${LIST_TITLE}')/items` +
+          `?$select=Id,Title,GalleryTitle,Status,SortOrder,FileLeafRef,FileRef,Created` +
+          `&$filter=Status eq '${PUBLISHED_STATUS}'` +
+          `&$orderby=SortOrder asc,Created desc&$top=500`;
+
+       
+
+        const items: ISPList[] = await this._getListData(apiUrl);
+
+        // Add items from the current site
+        allItems.push(...items);
+
+      } catch (siteError) {
+        console.error(
+          `Error loading Media_Gallery from ${site.Title}`,
+          siteError
+        );
+      }
+    }
 
     // Keep only items that have an image
-    this._mediaItems = items.filter((item: ISPList) => !!item.FileRef);
+    this._mediaItems = allItems.filter(
+      (item: ISPList) => !!item.FileRef
+    );
 
-    // Populate Year and Month dropdowns from GalleryDate
-    this._renderYears(this._getDistinctYears(this._mediaItems));
+    // Populate Year and Month dropdowns
+    this._renderYears(
+      this._getDistinctYears(this._mediaItems)
+    );
+
     this._renderMonths();
+
     // Display all media initially
     this._renderMedia();
 
@@ -81,6 +133,35 @@ export default class WpMediaListingWebPart extends BaseClientSideWebPart<IWpMedi
     console.error("Error loading media gallery", error);
     this._setContent(wpMediaListing.noRecordHtml);
   }
+}
+
+
+private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
+  const webUrl: string = this.context.pageContext.web.absoluteUrl;
+
+  const configUrl: string =
+    `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
+    `?$select=Title,SortOrder,Status` +
+    `&$filter=Status eq 'Active'` +
+    `&$orderby=SortOrder asc`;
+
+  const response: SPHttpClientResponse = await this.context.spHttpClient.get(
+    configUrl,
+    SPHttpClient.configurations.v1,
+    {
+      headers: {
+        'Accept': 'application/json;odata=nometadata'
+      }
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`MediaGallerySites request failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  return (data.value || []) as IMediaGallerySite[];
 }
 
   // Get data from the SharePoint list
@@ -343,11 +424,10 @@ private _getDistinctYears(items: ISPList[]): string[] {
       const item: ISPList = items[i];
 
       const view: IMediaCardView = {
-        title: escape(item.Title || ""),
-        caption: "",
-        imageUrl: this._getImageUrl(item, LIST_TITLE)
-      };
-
+      title: escape(item.GalleryTitle || ""),
+      caption: "",
+      imageUrl: this._getImageUrl(item, LIST_TITLE)
+    };
       html += wpMediaListing.cardHtml(view);
     }
 
