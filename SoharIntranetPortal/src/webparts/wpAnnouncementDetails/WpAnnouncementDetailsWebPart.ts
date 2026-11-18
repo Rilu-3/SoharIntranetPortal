@@ -5,47 +5,47 @@ import {
 } from '@microsoft/sp-property-pane';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 import { escape } from '@microsoft/sp-lodash-subset';
-
+ 
 import * as strings from 'WpAnnouncementDetailsWebPartStrings';
 import { SPComponentLoader } from '@microsoft/sp-loader';
 import { SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
 import AnnouncementDetails, { IAnnouncementView } from './AnnouncementDetailsHtml';
-
+ 
 export interface IWpAnnouncementDetailsWebPartProps {
   description: string;
 }
-
+ 
 // interfaces for sharepoint list items
 export interface ISPLists {
   value: ISPList[];
 }
-
+ 
 export interface ISPList {
   ID: number;
   Title: string;
   ShortDescription: string;
   AnnouncementImage: any;
-  Created: any;
+  StartDate: any;
   Author: any;
 }
-
+ 
 export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<IWpAnnouncementDetailsWebPartProps> {
-
+ 
   public async render(): Promise<void> {
     // Show loader until data is ready
     this.domElement.innerHTML = AnnouncementDetails.wrapperHtml(AnnouncementDetails.loadingHtml);
-
+ 
     // function call to extract query string parameters
     const queryStringParams: any = this.getQueryStringParameters();
     const id: number = parseInt(queryStringParams['AnnoDetailID'], 10);
-
+ 
     if (isNaN(id)) {
       this._setContent(AnnouncementDetails.noRecordHtml);
       return;
     }
-
-    const apiUrl: string = `${this.context.pageContext.web.absoluteUrl}/_api/web/lists/GetByTitle('Announcements')/items(${id})?$select=Id,Title,Created,ShortDescription,AnnouncementImage`;
-
+ 
+    const apiUrl: string = `${this.context.pageContext.web.absoluteUrl}/_api/web/lists/GetByTitle('Announcements')/items(${id})?$select=Id,Title,StartDate,ShortDescription,AnnouncementImage`;
+ 
     try {
       const item: ISPList = await this._getListData(apiUrl);
       this._setContent(this._buildDetailsHtml(item));
@@ -54,12 +54,12 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
       this._setContent(AnnouncementDetails.noRecordHtml);
     }
   }
-
+ 
   // private method extracts query string parameters from the current URL and returns as an object.
   private getQueryStringParameters(): any {
     const queryStringParams: any = {};
     const queryString = window.location.search;
-
+ 
     if (queryString) {
       const queryParams = queryString.substring(1).split('&');
       // Iterate through each parameter and extract its key-value pair
@@ -70,7 +70,7 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     }
     return queryStringParams;
   }
-
+ 
   // Get data from the SharePoint list
   private async _getListData(apiUrl: string): Promise<ISPList> {
     const response: SPHttpClientResponse = await this.context.spHttpClient.get(apiUrl, SPHttpClient.configurations.v1);
@@ -79,20 +79,20 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     }
     return response.json();
   }
-
+ 
   // Build announcement details HTML from list item
   private _buildDetailsHtml(item: ISPList): string {
     const view: IAnnouncementView = {
       title: escape(item.Title || ""),
       description: this._formatRichText(item.ShortDescription || ""),
-      createdDate: item.Created
-        ? new Date(item.Created).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+      StartDate: item.StartDate
+        ? new Date(item.StartDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
         : "",
       imageUrl: this._getImageUrl(item, "Announcements")
     };
     return AnnouncementDetails.detailsHtml(view);
   }
-
+ 
   // Update the web part content area
   private _setContent(html: string): void {
     const container: Element | null = this.domElement.querySelector('#IdAnnouncementDetail');
@@ -100,16 +100,16 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
       container.innerHTML = html;
     }
   }
-
+ 
   // Apply inline styles so enhanced rich text keeps its list formatting
   private _formatRichText(html: string): string {
     if (!html) {
       return "";
     }
-
+ 
     const doc: Document = new DOMParser().parseFromString(html, "text/html");
     const body: HTMLElement = doc.body;
-
+ 
     const applyStyle = (selector: string, styles: { [key: string]: string }): void => {
       const elements: NodeListOf<HTMLElement> = body.querySelectorAll(selector) as NodeListOf<HTMLElement>;
       for (let i = 0; i < elements.length; i++) {
@@ -121,7 +121,7 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
         }
       }
     };
-
+ 
     // Keep empty paragraphs (blank lines) visible
     const paragraphs: NodeListOf<HTMLElement> = body.querySelectorAll("p") as NodeListOf<HTMLElement>;
     for (let i = 0; i < paragraphs.length; i++) {
@@ -130,7 +130,7 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
         paragraphs[i].innerHTML = "&nbsp;";
       }
     }
-
+ 
     applyStyle("p", { "margin": "0 0 12px 0", "line-height": "1.5" });
     applyStyle("strong, b", { "font-weight": "bold" });
     applyStyle("em, i", { "font-style": "italic" });
@@ -138,26 +138,26 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     applyStyle("ul", { "margin": "0 0 12px 0", "padding-left": "20px", "list-style-type": "disc" });
     applyStyle("ol", { "margin": "0 0 12px 0", "padding-left": "20px", "list-style-type": "decimal" });
     applyStyle("li", { "display": "list-item" });
-
+ 
     return body.innerHTML;
   }
-
+ 
   // Resolve image URL from SharePoint Image column JSON
   private _getImageUrl(item: ISPList, listUrlName: string): string {
     if (!item.AnnouncementImage) {
       return "";
     }
-
+ 
     try {
       const img: any = JSON.parse(item.AnnouncementImage);
       const webUrl: string = this.context.pageContext.web.absoluteUrl;
-
+ 
       // Image stored in Site Assets (serverRelativeUrl provided)
       if (img.serverRelativeUrl) {
         const origin: string = img.serverUrl || window.location.origin;
         return origin + encodeURI(img.serverRelativeUrl);
       }
-
+ 
       // Image stored as list item attachment (only fileName provided)
       if (img.fileName) {
         return `${webUrl}/Lists/${listUrlName}/Attachments/${item.ID}/${encodeURIComponent(img.fileName)}`;
@@ -165,24 +165,24 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     } catch (e) {
       console.error("Unable to parse AnnouncementImage", e);
     }
-
+ 
     return "";
   }
-
+ 
   public async onInit(): Promise<void> {
     await this._loadCSS();
     return this._getEnvironmentMessage().then(message => {
       //this._environmentMessage = message;
     });
   }
-
+ 
   // private _loadHome(): void {
   //   const baseUrl: string = this.context.pageContext.web.absoluteUrl;
-
+ 
   //   SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/common.js`)
   //     .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/home.js`));
   // }
-
+ 
   private _loadCSS(): void {
     const baseUrl: string = this.context.pageContext.web.absoluteUrl;
     SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/list.css`);
@@ -193,10 +193,10 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`);
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/font-size.css`);
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/custom.css`);
-    
+   
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/sp-custom.css`);
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/home.css`);
-
+ 
     // // Load scripts sequentially with proper dependency handling
     // SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-3.6.0.js`)
     //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-ui.js`))
@@ -205,7 +205,7 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
     //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/swiper-bundle.min.js`))
     //   .then(() => this._loadHome());
   }
-
+ 
   private _getEnvironmentMessage(): Promise<string> {
     if (!!this.context.sdks.microsoftTeams) { // running in Teams, office.com or Outlook
       return this.context.sdks.microsoftTeams.teamsJs.app.getContext()
@@ -225,18 +225,18 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
             default:
               environmentMessage = strings.UnknownEnvironment;
           }
-
+ 
           return environmentMessage;
         });
     }
-
+ 
     return Promise.resolve(this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentSharePoint : strings.AppSharePointEnvironment);
   }
-
+ 
   protected get dataVersion(): Version {
     return Version.parse('1.0');
   }
-
+ 
   protected getPropertyPaneConfiguration(): IPropertyPaneConfiguration {
     return {
       pages: [

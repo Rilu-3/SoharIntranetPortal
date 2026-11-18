@@ -1,12 +1,12 @@
 export interface IAnnouncementView {
   title: string;
   description: string;
-  createdDate: string;
+  StartDate: string;
   imageUrl: string;
 }
-
+ 
 export default class AnnouncementDetails {
-
+ 
   // Page wrapper
   public static wrapperHtml(content: string): string {
     return `
@@ -18,7 +18,7 @@ export default class AnnouncementDetails {
         </div>
       </div>`;
   }
-
+ 
   // Loading state (Bootstrap spinner)
   public static loadingHtml: string = `
     <div class="w-100 float-start d-flex justify-content-center py-5">
@@ -26,7 +26,7 @@ export default class AnnouncementDetails {
         <span class="visually-hidden">Loading...</span>
       </div>
     </div>`;
-
+ 
   // No records
   public static noRecordHtml: string = `
     <div class="w-100 float-start list-details-page text-base minWidthclass">
@@ -34,13 +34,13 @@ export default class AnnouncementDetails {
         <p>No records found</p>
       </div>
     </div>`;
-
+ 
   // Announcement details
   public static detailsHtml(data: IAnnouncementView): string {
     const imageHtml: string = data.imageUrl
       ? `<img class="w-100 float-start list-details-page-img mt-3" src="${data.imageUrl}" alt="">`
       : "";
-
+ 
     return `
       <div class="w-100 float-start pt-3 pb-5">
         <div class="d-flex justify-content-between w-100 float-start flex-wrap">
@@ -62,11 +62,11 @@ export default class AnnouncementDetails {
             </div>
           </div>
         </div>
-
+ 
         <div class="w-100 float-start list-details-page text-base">
           ${imageHtml}
           <div class="w-100 float-start d-flex flex-column gap-2 mt-2 list-details-page-title">
-            <span class="text-sm text-color-primary mt-2">${data.createdDate}</span>
+            <span class="text-sm text-color-primary mt-2">${data.StartDate}</span>
             <p class="text-size-22 text-color-primary font-bold">${data.title}</p>
           </div>
           <div class="w-100 float-start d-flex flex-column gap-2 text-color-desc text-sm list-details-page-para mt-2">

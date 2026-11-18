@@ -1004,77 +1004,52 @@ private async loadEvents(
 }
 
 private convertEventTimeToUserLocal(
-
-  eventDate: string,
-
+  eventDate: Date | string,
   timeValue: string,
-
   userTimeZone: string
-
 ): string {
- 
   if (!timeValue) {
-
     return '';
-
   }
  
   const match = String(timeValue).trim().match(
-
     /^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)$/i
-
   );
  
   if (!match) {
-
     return timeValue;
-
   }
  
   let hours = Number(match[1]);
-
   const minutes = Number(match[2] || 0);
-
   const period = match[3].toUpperCase();
  
   if (hours < 1 || hours > 12 || minutes > 59) {
-
     return timeValue;
-
   }
  
   if (period === 'PM' && hours !== 12) {
-
     hours += 12;
-
   } else if (period === 'AM' && hours === 12) {
-
     hours = 0;
-
   }
  
-  const date = new Date(eventDate);
+  const date = eventDate instanceof Date
+    ? new Date(eventDate.getTime())
+    : new Date(eventDate);
  
   if (isNaN(date.getTime())) {
-
     return '';
-
   }
  
   date.setHours(hours, minutes, 0, 0);
  
   return date.toLocaleTimeString('en-US', {
-
     timeZone: userTimeZone,
-
     hour: '2-digit',
-
     minute: '2-digit',
-
     hour12: true
-
   });
-
 }
  
 
@@ -1124,107 +1099,57 @@ private convertEventTimeToUserLocal(
     }
   }
 
-  private async loadMyEventDates(
+private async loadMyEventDates(
   year: number,
   month: number
 ): Promise<void> {
   try {
     const client: MSGraphClientV3 =
-      await this.context.msGraphClientFactory
-        .getClient('3');
+      await this.context.msGraphClientFactory.getClient('3');
  
-    const startDate =
-      new Date(
-        year,
-        month,
-        1,
-        0,
-        0,
-        0
-      );
+    const startDate = new Date(year, month, 1, 0, 0, 0);
+    const endDate = new Date(year, month + 1, 1, 0, 0, 0);
  
-    const endDate =
-      new Date(
-        year,
-        month + 1,
-        1,
-        0,
-        0,
-        0
-      );
- 
-    const response =
-      await client
-        .api('/me/calendar/calendarView')
-        .header(
-          'Prefer',
-          'outlook.timezone="India Standard Time"'
-        )
-        .query({
-          startDateTime:
-            startDate.toISOString(),
-          endDateTime:
-            endDate.toISOString()
-        })
-        .select('start,subject')
-        .orderby('start/dateTime')
-        .get();
+    const response = await client
+      .api('/me/calendar/calendarView')
+      .header('Prefer', 'outlook.timezone="UTC"')
+      .query({
+        startDateTime: startDate.toISOString(),
+        endDateTime: endDate.toISOString()
+      })
+      .select('start,subject')
+      .orderby('start/dateTime')
+      .get();
  
     this.myEventDates = [];
     this.myEventTitles = {};
  
-    (response.value || []).forEach(
-      (event: IOutlookEvent) => {
- 
-        if (!event.start?.dateTime) {
-          return;
-        }
- 
-        const dateKey =
-          this.getDateKey(
-            event.start.dateTime
-          );
- 
-        if (!dateKey) {
-          return;
-        }
- 
-        if (
-          this.myEventDates.indexOf(
-            dateKey
-          ) === -1
-        ) {
-          this.myEventDates.push(
-            dateKey
-          );
-        }
- 
-        const title =
-          event.subject || '';
- 
-        if (title) {
-          if (
-            this.myEventTitles[
-              dateKey
-            ]
-          ) {
-            this.myEventTitles[
-              dateKey
-            ] += `, ${title}`;
-          } else {
-            this.myEventTitles[
-              dateKey
-            ] = title;
-          }
-        }
+    (response.value || []).forEach((event: IOutlookEvent) => {
+      if (!event.start?.dateTime) {
+        return;
       }
-    );
-  } catch (error) {
-    console.error(
-      'Error loading Outlook event dates:',
-      error
-    );
  
+      const dateKey = this.getOutlookDateKey(event.start.dateTime);
+ 
+      if (!dateKey) {
+        return;
+      }
+ 
+      if (this.myEventDates.indexOf(dateKey) === -1) {
+        this.myEventDates.push(dateKey);
+      }
+ 
+      const title = event.subject || '';
+ 
+      if (title) {
+        this.myEventTitles[dateKey] = this.myEventTitles[dateKey]
+          ? `${this.myEventTitles[dateKey]}, ${title}`
+          : title;
+      }
+    });
+ 
+  } catch (error) {
+    console.error('Error loading Outlook event dates:', error);
     this.myEventDates = [];
     this.myEventTitles = {};
   }
@@ -1248,97 +1173,106 @@ private convertEventTimeToUserLocal(
 ): Promise<void> {
   try {
     const client: MSGraphClientV3 =
-      await this.context.msGraphClientFactory
-        .getClient('3');
+      await this.context.msGraphClientFactory.getClient('3');
  
-    const startDate =
-      new Date(
-        year,
-        month,
-        day,
-        0,
-        0,
-        0
-      );
+    const startDate = new Date(year, month, day, 0, 0, 0);
+    const endDate = new Date(year, month, day + 1, 0, 0, 0);
  
-    const endDate =
-      new Date(
-        year,
-        month,
-        day + 1,
-        0,
-        0,
-        0
-      );
+    const response = await client
+      .api('/me/calendar/calendarView')
+      .header('Prefer', 'outlook.timezone="UTC"')
+      .query({
+        startDateTime: startDate.toISOString(),
+        endDateTime: endDate.toISOString()
+      })
+      .select('id,subject,start,end,location,onlineMeeting')
+      .orderby('start/dateTime')
+      .get();
  
-    const response =
-      await client
-        .api('/me/calendar/calendarView')
-        .header(
-          'Prefer',
-          'outlook.timezone="India Standard Time"'
-        )
-        .query({
-          startDateTime:
-            startDate.toISOString(),
-          endDateTime:
-            endDate.toISOString()
-        })
-        .select(
-          'id,subject,start,end,location,onlineMeeting'
-        )
-        .orderby(
-          'start/dateTime'
-        )
-        .get();
+    const normalizeUtc = (value?: string): string => {
+      if (!value) {
+        return '';
+      }
  
-    this.myEvents =
-      (response.value || []).map(
-        (
-          event: IOutlookEvent,
-          index: number
-        ): IEventItem => {
+      return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+        ? value
+        : `${value}Z`;
+    };
  
-          
+    this.myEvents = (response.value || []).map(
+      (event: IOutlookEvent, index: number): IEventItem => {
+        const startDateTime = normalizeUtc(event.start?.dateTime);
+        const endDateTime = normalizeUtc(event.end?.dateTime);
  
- 
- 
-          return {
-            Id:
-              index + 1,
- 
-            Title:
-              event.subject || '',
- 
-            EventDate:
-              event.start?.dateTime || '',
- 
-            StartTime:
-              event.start?.dateTime || '',
- 
-            EndTime:
-              event.end?.dateTime || '',
- 
-            Location:
-              event.location?.displayName || '',
- 
-            Status:
-              'Active',
- 
-            TeamsUrl:
-              event.onlineMeeting?.joinUrl || ''
-          };
-        }
-      );
- 
-  } catch (error) {
-    console.error(
-      'Error loading Outlook Calendar events:',
-      error
+        return {
+          Id: index + 1,
+          Title: event.subject || '',
+          EventDate: startDateTime,
+          StartTime: startDateTime,
+          EndTime: endDateTime,
+          Location: event.location?.displayName || '',
+          Status: 'Active',
+          TeamsUrl: event.onlineMeeting?.joinUrl || ''
+        };
+      }
     );
  
+  } catch (error) {
+    console.error('Error loading Outlook Calendar events:', error);
     this.myEvents = [];
   }
+}
+ 
+private getOutlookDate(value: string): Date | null {
+  if (!value) {
+    return null;
+  }
+ 
+  const hasTimeZone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+  const date = new Date(hasTimeZone ? value : `${value}Z`);
+ 
+  return isNaN(date.getTime()) ? null : date;
+}
+ 
+private getOutlookDateKey(value: string): string {
+  const date = this.getOutlookDate(value);
+ 
+  if (!date) {
+    return '';
+  }
+ 
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+ 
+private formatOutlookDate(
+  eventDate: string
+): { month: string; day: string } {
+  const date = this.getOutlookDate(eventDate);
+ 
+  if (!date) {
+    return { month: '', day: '' };
+  }
+ 
+  return {
+    month: date.toLocaleString('en-US', {
+      month: 'short'
+    }).toUpperCase(),
+    day: date.getDate().toString()
+  };
+}
+ 
+private formatOutlookTime(timeValue: string): string {
+  const date = this.getOutlookDate(timeValue);
+ 
+  if (!date) {
+    return '';
+  }
+ 
+  return date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
 }
  
 
@@ -1378,34 +1312,49 @@ private convertEventTimeToUserLocal(
     return this.events.filter((event: IEventItem) => event.Status === 'Active');
   }
 
-  private renderEventElements(events: IEventItem[], rightArrow: string, isMyEvent: boolean): string {
-    if (!events.length) {
-      return UpcomingEventsTemplate.noRecord;
-    }
-
-    return events.map((event: IEventItem) => {
-      const date = this.formatDate(event.EventDate);
-      const time = this.formatTime(event.StartTime, event.EndTime);
-
-      let html = UpcomingEventsTemplate.singleElementHtml;
-      html = html.replace('__KEY_EVENT_MONTH__', escape(date.month));
-      html = html.replace('__KEY_EVENT_DAY__', escape(date.day));
-      html = html.replace('__KEY_EVENT_TITLE__', escape(event.Title || ''));
-      html = html.replace('__KEY_EVENT_TIME__', escape(time));
-      html = html.replace('__KEY_EVENT_LOCATION__', escape(event.Location || ''));
-
-      let arrowHtml = '';
-      if (isMyEvent) {
-        const teamsUrl = event.TeamsUrl || 'https://teams.microsoft.com/';
-        arrowHtml = `<a href="${escape(teamsUrl)}" target="_self" data-interception="off" rel="noopener noreferrer"><img src="${rightArrow}" /></a>`;
-      } else if (event.Link) {
-        arrowHtml = `<a href="${escape(event.Link)}" target="_self" data-interception="off" rel="noopener noreferrer"><img src="${rightArrow}" /></a>`;
-      }
-
-      html = html.replace('__KEY_EVENT_ARROW__', arrowHtml);
-      return html;
-    }).join('');
+  private renderEventElements(
+  events: IEventItem[],
+  rightArrow: string,
+  isMyEvent: boolean
+): string {
+  if (!events.length) {
+    return UpcomingEventsTemplate.noRecord;
   }
+ 
+  return events.map((event: IEventItem) => {
+ 
+    // Outlook and Organizational Events use separate formatters
+    const date = isMyEvent
+      ? this.formatOutlookDate(event.EventDate)
+      : this.formatDate(event.EventDate);
+ 
+    const time = isMyEvent
+      ? `${this.formatOutlookTime(event.StartTime)} – ${this.formatOutlookTime(event.EndTime)}`
+      : this.formatTime(event.StartTime, event.EndTime);
+ 
+    let html = UpcomingEventsTemplate.singleElementHtml;
+ 
+    html = html.replace('__KEY_EVENT_MONTH__', escape(date.month));
+    html = html.replace('__KEY_EVENT_DAY__', escape(date.day));
+    html = html.replace('__KEY_EVENT_TITLE__', escape(event.Title || ''));
+    html = html.replace('__KEY_EVENT_TIME__', escape(time));
+    html = html.replace('__KEY_EVENT_LOCATION__', escape(event.Location || ''));
+ 
+    let arrowHtml = '';
+ 
+    if (isMyEvent) {
+      const teamsUrl = event.TeamsUrl || 'https://teams.microsoft.com/';
+ 
+      arrowHtml = `<a href="${escape(teamsUrl)}" target="_self" data-interception="off" rel="noopener noreferrer"><img src="${rightArrow}" /></a>`;
+    } else if (event.Link) {
+      arrowHtml = `<a href="${escape(event.Link)}" target="_self" data-interception="off" rel="noopener noreferrer"><img src="${rightArrow}" /></a>`;
+    }
+ 
+    html = html.replace('__KEY_EVENT_ARROW__', arrowHtml);
+ 
+    return html;
+  }).join('');
+}
 
   private formatDate(eventDate: string): { month: string; day: string } {
     const date = new Date(eventDate);
@@ -1425,99 +1374,50 @@ private convertEventTimeToUserLocal(
 private parseSharePointTime(timeValue: string): string {
  
   if (!timeValue) {
-
     return '';
-
   }
  
   const value = String(timeValue).trim();
  
-  // Already formatted time (from loadEvents)
-
-const formattedMatch = value.match(
-  /^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)$/i
-);
-
-if (formattedMatch) {
-  const hours = Number(formattedMatch[1]);
-  const minutes = Number(formattedMatch[2] || 0);
-
-  if (hours < 1 || hours > 12 || minutes > 59) {
-    return value;
-  }
-
-  const formattedHours = hours < 10 ? '0' + hours : String(hours);
-  const formattedMinutes = minutes < 10 ? '0' + minutes : String(minutes);
-
-  return `${formattedHours}:${formattedMinutes} ${formattedMatch[3].toUpperCase()}`;
-}
-  // Handle ISO datetime from Outlook / Graph
-
-  let timePart = value;
- 
-  if (value.indexOf('T') !== -1) {
-
-    timePart = value.split('T')[1];
-
-  }
- 
-  const match = timePart.match(
-
-    /^(\d{1,2}):(\d{2})/
-
+  // Already formatted time (Organizational Events).
+  const formattedMatch = value.match(
+    /^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)$/i
   );
  
-  if (!match) {
-
-    return value;
-
+  if (formattedMatch) {
+    const hours = Number(formattedMatch[1]);
+    const minutes = Number(formattedMatch[2] || 0);
+ 
+    if (hours < 1 || hours > 12 || minutes > 59) {
+      return value;
+    }
+ 
+    const formattedHours = hours < 10 ? '0' + hours : String(hours);
+    const formattedMinutes = minutes < 10 ? '0' + minutes : String(minutes);
+ 
+    return `${formattedHours}:${formattedMinutes} ${formattedMatch[3].toUpperCase()}`;
   }
  
-  const hours = parseInt(match[1], 10);
-
-  const minutes = parseInt(match[2], 10);
+  // Outlook ISO datetime.
+  const utcValue =
+    /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+      ? value
+      : `${value}Z`;
  
-  if (
-
-    hours < 0 ||
-
-    hours > 23 ||
-
-    minutes < 0 ||
-
-    minutes > 59
-
-  ) {
-
+  const date = new Date(utcValue);
+ 
+  if (isNaN(date.getTime())) {
     return value;
-
   }
  
-  const period = hours >= 12 ? 'PM' : 'AM';
- 
-  const displayHour = hours % 12 || 12;
- 
-  const formattedHours =
-
-    displayHour < 10
-
-      ? '0' + displayHour
-
-      : String(displayHour);
- 
-  const formattedMinutes =
-
-    minutes < 10
-
-      ? '0' + minutes
-
-      : String(minutes);
- 
-  return formattedHours + ':' +
-
-    formattedMinutes + ' ' + period;
-
+  // Display in the browser user's local timezone.
+  return date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
 }
+ 
   // ==================== INITIALIZE EVENT TABS ====================
 
   private initializeUpcomingEvents(): void {

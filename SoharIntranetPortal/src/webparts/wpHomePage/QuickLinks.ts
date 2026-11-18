@@ -36,12 +36,14 @@ export default class QuickLinks {
             <h2
               data-filter-ql="quick-links"
               class="panel-title panel-title-filter panel-title-filter-active">
+              <img class="panel-title-icon" src="/sites/DevPortal/SiteAssets/resources/images/icons/section-titles/link.png" />
               Quick Links
             </h2>
 
             <h2
               data-filter-ql="favourites"
               class="panel-title panel-title-filter">
+              <img class="panel-title-icon" src="/sites/DevPortal/SiteAssets/resources/images/icons/section-titles/favourite.svg" />
               Favourites
             </h2>
 
