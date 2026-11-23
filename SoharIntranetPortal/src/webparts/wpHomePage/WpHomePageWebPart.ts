@@ -190,9 +190,11 @@ private waitForLibraries(timeout: number = 20000): Promise<void> {
     if (!Swiper) { console.warn('Swiper is not available.'); return; }
 
     new Swiper(".banner-swiper", {
+      loop: true,
       pagination: { el: ".swiper-pagination", clickable: true },
       navigation: { nextEl: ".banner-slide-next", prevEl: ".banner-slide-prev" },
-      speed: 1000,autoplay: {delay: 3000,disableOnInteraction: false}
+      speed: 1000,autoplay: {delay: 3000,disableOnInteraction: false},
+     
     });
   }
 
