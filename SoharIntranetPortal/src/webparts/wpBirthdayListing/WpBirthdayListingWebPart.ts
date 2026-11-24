@@ -33,7 +33,6 @@ export interface ISPList {
 // Constants
 const PUBLISHED_STATUS: string = 'Active';
 const LIST_TITLE: string = 'Birthday';
-const ALL_YEARS: string = 'All';
 const ALL_MONTHS: string = 'All';
 
 const MONTH_NAMES: string[] = [
@@ -42,11 +41,13 @@ const MONTH_NAMES: string[] = [
   'September', 'October', 'November', 'December'
 ];
 
+const BIRTHDAY_PAGE_SIZE: number = 15;
+
 export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpBirthdayListingWebPartProps> {
 
   private _birthdayItems: ISPList[] = [];
-
-  private _selectedYear: string = ALL_YEARS;
+  private _filteredBirthdayItems: ISPList[] = [];
+  private _visibleBirthdayCount: number = BIRTHDAY_PAGE_SIZE;
   private _selectedMonth: string = ALL_MONTHS;
 
   public async render(): Promise<void> {
@@ -75,12 +76,10 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
       this._birthdayItems = this._sortByNearestBirthday(items);
 
       // Populate Year and Month dropdowns
-      this._renderYears(this._getDistinctYears(this._birthdayItems));
-      this._renderMonths(this._getDistinctMonths(this._birthdayItems));
-
+      this._renderMonths(MONTH_NAMES);
       // Bind dropdown click events
-      this._bindYearFilter();
-
+     
+      this._bindMonthFilter();
       // Display all birthdays initially
       this._renderBirthdays();
 
@@ -110,111 +109,77 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
 
   // Extract year and month from BirthDate
   // Supports SharePoint ISO date and MM/DD/YYYY formats
-  private _getBirthDateParts(
-    value: string
-  ): { year: number; month: number } | null {
-
-    if (!value) {
-      return null;
-    }
-
-    const dateValue: string = value.trim();
-
-    // SharePoint ISO format: 1995-09-21T00:00:00Z
-    let match: RegExpExecArray | null =
-      /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(dateValue);
-
-    if (match) {
-      const year: number = Number(match[1]);
-      const month: number = Number(match[2]);
-
-      if (month >= 1 && month <= 12) {
-        return { year: year, month: month };
-      }
-    }
-
-    // MM/DD/YYYY format: 9/21/1995
-    match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateValue);
-
-    if (match) {
-      const month: number = Number(match[1]);
-      const year: number = Number(match[3]);
-
-      if (month >= 1 && month <= 12) {
-        return { year: year, month: month };
-      }
-    }
-
-    // Fallback for other valid date formats
-    const parsedDate: Date = new Date(dateValue);
-
-    if (!isNaN(parsedDate.getTime())) {
-      return {
-        year: parsedDate.getFullYear(),
-        month: parsedDate.getMonth() + 1
-      };
-    }
-
+ private _getBirthDateParts(
+  value: string
+): { year: number; month: number } | null {
+ 
+  if (!value) {
     return null;
   }
+ 
+  const dateValue: string = value.trim();
+ 
+  // Handle MM/DD/YYYY format separately
+  const match: RegExpExecArray | null =
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateValue);
+ 
+  if (match) {
+    const month: number = Number(match[1]);
+    const day: number = Number(match[2]);
+    const year: number = Number(match[3]);
+ 
+    const checkDate: Date = new Date(year, month - 1, day);
+ 
+    if (
+      month >= 1 && month <= 12 &&
+      checkDate.getDate() === day &&
+      checkDate.getMonth() === month - 1
+    ) {
+      return { year: year, month: month };
+    }
+ 
+    return null;
+  }
+ 
+  // Parse SharePoint ISO dates using local date components
+  const parsedDate: Date = new Date(dateValue);
+ 
+  if (!isNaN(parsedDate.getTime())) {
+    return {
+      year: parsedDate.getFullYear(),
+      month: parsedDate.getMonth() + 1
+    };
+  }
+ 
+  return null;
+}
+// Handle Month dropdown selection
+private _bindMonthFilter(): void {
+  const monthMenu: Element | null =
+    this.domElement.querySelector('#dropdownMenuMonth + .dropdown-menu');
 
-  // Get distinct birth years, newest first
-  private _getDistinctYears(items: ISPList[]): string[] {
-    const years: number[] = [];
+  if (monthMenu !== null) {
+    monthMenu.addEventListener('click', (event: Event) => {
+      const target = event.target as HTMLElement;
 
-    for (let i = 0; i < items.length; i++) {
-      const dateParts = this._getBirthDateParts(items[i].BirthDate);
+      const selectedItem: HTMLElement | null =
+        target.closest('[data-month]') as HTMLElement | null;
 
-      if (dateParts && years.indexOf(dateParts.year) === -1) {
-        years.push(dateParts.year);
+      if (selectedItem) {
+        event.preventDefault();
+
+        const month: string | null =
+          selectedItem.getAttribute('data-month');
+
+        if (month !== null) {
+          this._selectedMonth = month;
+          this._renderBirthdays();
+        }
       }
-    }
-
-    years.sort((a: number, b: number) => b - a);
-
-    return years.map((year: number) => String(year));
+    });
   }
+}
 
-  // Get distinct birth months, January to December
-  private _getDistinctMonths(items: ISPList[]): string[] {
-    const months: number[] = [];
-
-    for (let i = 0; i < items.length; i++) {
-      const dateParts = this._getBirthDateParts(items[i].BirthDate);
-
-      if (dateParts && months.indexOf(dateParts.month) === -1) {
-        months.push(dateParts.month);
-      }
-    }
-
-    months.sort((a: number, b: number) => a - b);
-
-    return months.map(
-      (month: number) => MONTH_NAMES[month - 1]
-    );
-  }
-
-  // Populate Year dropdown
-  private _renderYears(years: string[]): void {
-    const menu: Element | null =
-      this.domElement.querySelector('#dropdownMenuYear + .dropdown-menu');
-
-    if (menu === null) {
-      return;
-    }
-
-    let html: string =
-      `<li><a class="dropdown-item" href="#" data-year="${ALL_YEARS}">${ALL_YEARS}</a></li>`;
-
-    for (let i = 0; i < years.length; i++) {
-      const year: string = escape(years[i]);
-
-      html +=
-        `<li><a class="dropdown-item" href="#" data-year="${year}">${year}</a></li>`;
-    }
-
-    menu.innerHTML = html;
-  }
 
   // Populate Month dropdown
   private _renderMonths(months: string[]): void {
@@ -238,101 +203,47 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
     menu.innerHTML = html;
   }
 
-  // Handle Year and Month dropdown selections
-  private _bindYearFilter(): void {
-    const yearMenu: Element | null =
-      this.domElement.querySelector('#dropdownMenuYear + .dropdown-menu');
+ // Filter and display birthday cards
+private _renderBirthdays(): void {
 
-    const monthMenu: Element | null =
-      this.domElement.querySelector('#dropdownMenuMonth + .dropdown-menu');
+  // Update selected Month label
+  const monthLabel: Element | null =
+    this.domElement.querySelector('#dropdownMenuMonth .text-truncate');
 
-    if (yearMenu !== null) {
-      yearMenu.addEventListener('click', (event: Event) => {
-        const target = event.target as HTMLElement;
-
-        const selectedItem: HTMLElement | null =
-          target.closest('[data-year]') as HTMLElement | null;
-
-        if (selectedItem) {
-          event.preventDefault();
-
-          const year: string | null =
-            selectedItem.getAttribute('data-year');
-
-          if (year !== null) {
-            this._selectedYear = year;
-            this._renderBirthdays();
-          }
-        }
-      });
-    }
-
-    if (monthMenu !== null) {
-      monthMenu.addEventListener('click', (event: Event) => {
-        const target = event.target as HTMLElement;
-
-        const selectedItem: HTMLElement | null =
-          target.closest('[data-month]') as HTMLElement | null;
-
-        if (selectedItem) {
-          event.preventDefault();
-
-          const month: string | null =
-            selectedItem.getAttribute('data-month');
-
-          if (month !== null) {
-            this._selectedMonth = month;
-            this._renderBirthdays();
-          }
-        }
-      });
-    }
+  if (monthLabel !== null) {
+    monthLabel.textContent = this._selectedMonth;
   }
 
-  // Filter and display birthday cards
-  private _renderBirthdays(): void {
+  // Apply Month filter
+  const filteredItems: ISPList[] = this._birthdayItems.filter(
+    (item: ISPList) => {
 
-    // Update selected Year label
-    const yearLabel: Element | null =
-      this.domElement.querySelector('#dropdownMenuYear .text-truncate');
+      const dateParts = this._getBirthDateParts(item.BirthDate);
 
-    if (yearLabel !== null) {
-      yearLabel.textContent = this._selectedYear;
-    }
-
-    // Update selected Month label
-    const monthLabel: Element | null =
-      this.domElement.querySelector('#dropdownMenuMonth .text-truncate');
-
-    if (monthLabel !== null) {
-      monthLabel.textContent = this._selectedMonth;
-    }
-
-    // Apply Year and Month filters
-    const filteredItems: ISPList[] = this._birthdayItems.filter(
-      (item: ISPList) => {
-
-        const dateParts = this._getBirthDateParts(item.BirthDate);
-
-        if (!dateParts) {
-          return this._selectedYear === ALL_YEARS &&
-            this._selectedMonth === ALL_MONTHS;
-        }
-
-        const yearMatch: boolean =
-          this._selectedYear === ALL_YEARS ||
-          String(dateParts.year) === this._selectedYear;
-
-        const monthMatch: boolean =
-          this._selectedMonth === ALL_MONTHS ||
-          MONTH_NAMES[dateParts.month - 1] === this._selectedMonth;
-
-        return yearMatch && monthMatch;
+      if (!dateParts) {
+        return false;
       }
-    );
 
-    this._setContent(this._buildListingHtml(filteredItems));
-  }
+      const monthMatch: boolean =
+        this._selectedMonth === ALL_MONTHS ||
+        MONTH_NAMES[dateParts.month - 1] === this._selectedMonth;
+
+      return monthMatch;
+    }
+  );
+
+ // Store filtered birthday records
+this._filteredBirthdayItems = filteredItems;
+ 
+// Reset to the first 15 records whenever filters change
+this._visibleBirthdayCount = BIRTHDAY_PAGE_SIZE;
+ 
+// Render the birthday list
+this._setContent(
+  this._buildListingHtml(this._filteredBirthdayItems)
+);
+
+}
 
   // Calculate days until next birthday
   private _daysUntilBirthday(birthDateValue: string): number {
@@ -392,55 +303,61 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
   }
 
   // Build birthday rows HTML
-  private _buildListingHtml(items: ISPList[]): string {
-    if (!items.length) {
-      return wpBirthdayListing.noRecordHtml;
-    }
-
-    const webUrl: string = this.context.pageContext.web.absoluteUrl;
-
-    const defaultImageUrl: string =
-      `${webUrl}/SiteAssets/resources/images/DefaultImages/defaultuser.png`;
-
-    let html: string = '';
-
-    for (let i = 0; i < items.length; i++) {
-      const item: ISPList = items[i];
-
-      const birthDateParts = this._getBirthDateParts(item.BirthDate);
-
-      let month: string = '';
-      let day: string = '';
-
-      if (birthDateParts) {
-        month = MONTH_NAMES[birthDateParts.month - 1].substring(0, 3);
-
-        const dateMatch: RegExpExecArray | null =
-          /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(item.BirthDate);
-
-        if (dateMatch) {
-          day = String(Number(dateMatch[3]));
-        } else {
-          const parsedDate: Date = new Date(item.BirthDate);
-
-          if (!isNaN(parsedDate.getTime())) {
-            day = String(parsedDate.getDate());
-          }
-        }
-      }
-
-      const view: IBirthdayCardView = {
-        title: escape(item.Title || ''),
-        imageUrl: this._getImageUrl(item, LIST_TITLE) || defaultImageUrl,
-        month: month,
-        day: day
-      };
-
-      html += wpBirthdayListing.cardHtml(view);
-    }
-
-    return html;
+// Build birthday rows HTML
+private _buildListingHtml(items: ISPList[]): string {
+ 
+  if (!items.length) {
+    return wpBirthdayListing.noRecordHtml;
   }
+ 
+  const webUrl: string = this.context.pageContext.web.absoluteUrl;
+ 
+  const defaultImageUrl: string =
+    `${webUrl}/SiteAssets/resources/images/DefaultImages/defaultuser.png`;
+ 
+  let html: string = '';
+ 
+  // Calculate how many birthday records to display
+  const visibleItems: ISPList[] =
+    items.slice(0, this._visibleBirthdayCount);
+ 
+  for (let i = 0; i < visibleItems.length; i++) {
+ 
+    const item: ISPList = visibleItems[i];
+ 
+    const birthDateParts = this._getBirthDateParts(item.BirthDate);
+ 
+    let month: string = '';
+    let day: string = '';
+ 
+    if (birthDateParts) {
+ 
+      month = MONTH_NAMES[birthDateParts.month - 1].substring(0, 3);
+ 
+      const parsedDate: Date = new Date(item.BirthDate);
+ 
+  if (!isNaN(parsedDate.getTime())) {
+    day = String(parsedDate.getDate());
+  }
+      }
+ 
+    const view: IBirthdayCardView = {
+      title: escape(item.Title || ''),
+      imageUrl: this._getImageUrl(item, LIST_TITLE) || defaultImageUrl,
+      month: month,
+      day: day
+    };
+ 
+    html += wpBirthdayListing.cardHtml(view);
+  }
+ 
+  // Show Load More button only when more records are available
+  if (this._visibleBirthdayCount < items.length) {
+    html += wpBirthdayListing.loadMoreHtml;
+  }
+ 
+  return html;
+}
 
   // Update birthday list content
   private _setContent(html: string): void {
@@ -451,6 +368,25 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
 
       // Update the listing content
       container.innerHTML = html;
+
+      // Bind Load More button
+const loadMoreButton: HTMLElement | null =
+  container.querySelector('#btnLoadMoreBirthdays');
+ 
+if (loadMoreButton) {
+ 
+  loadMoreButton.addEventListener('click', () => {
+ 
+    // Display the next 15 birthday records
+    this._visibleBirthdayCount += BIRTHDAY_PAGE_SIZE;
+ 
+    // Update the birthday listing
+    this._setContent(
+      this._buildListingHtml(this._filteredBirthdayItems)
+    );
+ 
+  });
+}
 
       // Remove white panel background when no records are available.
       // Add it back when birthday records are displayed.

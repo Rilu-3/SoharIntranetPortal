@@ -40,23 +40,6 @@ export default class wpBirthdayListing {
                 <!-- Year and Month Filters -->
                 <div class="d-flex align-items-center gap-2 flex-shrink-0 filter-area-wrapper">
 
-                  <!-- Year Filter -->
-                  <div class="dropdown sa-filter-dropdown">
-                    <button
-                      class="sa-btn sa-filter-dropdown-btn dropdown-toggle d-flex align-items-center gap-1 text-color-neutral text-sm font-normal"
-                      type="button" id="dropdownMenuYear" data-bs-toggle="dropdown" aria-expanded="false">
-                      <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                        <img src="${resourceUrl}/images/icons/filter.png" alt="Filter" />
-                        <span>Year:</span>
-                      </div>
-                      <div class="flex-grow-1 overflow-hidden">
-                        <p class="text-truncate text-start" id="selectedYearLabel">All</p>
-                      </div>
-                    </button>
-                    <ul class="dropdown-menu text-sm font-normal" aria-labelledby="dropdownMenuYear">
-                      ${wpBirthdayListing.yearItemHtml("All")}
-                    </ul>
-                  </div>
 
                   <!-- Month Filter -->
                   <div class="dropdown sa-filter-dropdown">
@@ -154,4 +137,15 @@ public static noRecordHtml: string = `
 
       </div>`;
   }
+  // Load More button
+public static loadMoreHtml: string = `
+  <div class="w-100 d-flex justify-content-center mt-4">
+    <button
+      type="button"
+      id="btnLoadMoreBirthdays"
+      class="sa-btn sa-filter-dropdown-btn text-color-neutral text-sm font-normal"
+    >
+      Load More
+    </button>
+  </div>`;
 }

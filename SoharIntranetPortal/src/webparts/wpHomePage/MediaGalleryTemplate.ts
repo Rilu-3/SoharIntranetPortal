@@ -4,7 +4,7 @@ export default class MediaGalleryTemplate {
     <div class="swiper-slide">
       <div class="gallery-item">
         <img src="__KEY_GALLERY_IMAGE__"
-             alt="__KEY_GALLERY_CAPTION__">
+             alt="">
       </div>
     </div>
   `;
