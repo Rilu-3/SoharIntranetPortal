@@ -99,12 +99,18 @@ export default class WpOrganizationListingWebPart
 
       // Display all events initially
       this._renderFilteredEvents();
+      window.dispatchEvent(
+        new Event('organizationEventsLoaded')
+      );
 
     } catch (error) {
 
       console.error('Error loading events:', error);
 
       this._setContent(wpEventsListing.noRecordHtml);
+      window.dispatchEvent(
+        new Event('organizationEventsLoaded')
+      );
     }
   }
 

@@ -64,7 +64,7 @@ export default class wpBirthdayListing {
 
               <div class="w-100 float-start mt-3">
                 <div class="panel-card px-2 py-4">
-                  <div class="w-100 d-flex flex-column float-start px-2" id="IdBirthdayList">
+                    <div class="w-100 float-start px-2" id="IdBirthdayList">
                     ${content}
                   </div>
                 </div>

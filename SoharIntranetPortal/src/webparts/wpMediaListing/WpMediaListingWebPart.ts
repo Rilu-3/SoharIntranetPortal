@@ -128,10 +128,12 @@ public async render(): Promise<void> {
 
     // Display all media initially
     this._renderMedia();
+    window.dispatchEvent(new Event('mediaGalleryLoaded'));
 
   } catch (error) {
     console.error("Error loading media gallery", error);
     this._setContent(wpMediaListing.noRecordHtml);
+    window.dispatchEvent(new Event('mediaGalleryLoaded'));
   }
 }
 
@@ -375,6 +377,7 @@ private _getDistinctYears(items: ISPList[]): string[] {
 
   // Render media cards for selected year and month
   private _renderMedia(): void {
+    
 
     // Update year dropdown button label
     const yearLabel: Element | null = this.domElement.querySelector('#dropdownMenuYear .text-truncate');

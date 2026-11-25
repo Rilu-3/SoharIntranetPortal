@@ -55,6 +55,8 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
   };
  
   public async render(): Promise<void> {
+    console.log('[NEWS] render start at', Math.round(performance.now()), 'ms');
+      this._preloadScripts();
     const webUrl: string = this.context.pageContext.web.absoluteUrl;
     const resourceUrl: string = `${webUrl}/SiteAssets/resources`;
     const homeUrl: string = `${webUrl}/SitePages/Home.aspx?env=WebViewList`;
@@ -73,6 +75,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
         this._getNewsItems(itemsApiUrl),
         this._getCategoryChoices()
       ]);
+      console.log('[NEWS] data loaded at', Math.round(performance.now()), 'ms');
       this._newsItems = results[0];
       this._categoryChoices = results[1];
       this._renderNews();
@@ -84,6 +87,7 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
  
     // Items are in the DOM now, so news-list.js can bind to them
     await this._loadNewsViewer();
+    console.log('[NEWS] fully ready at', Math.round(performance.now()), 'ms');
   }
  
   // Generic GET request returning JSON
@@ -167,7 +171,6 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
   }
  
   // ---------- Filters (Category / Year / Month on published date) ----------
- 
   private _initNewsFilters(): void {
     const items: HTMLElement[] = Array.prototype.slice.call(
       this.domElement.querySelectorAll('.news-list-item')
@@ -452,12 +455,24 @@ export default class WpNewsListingWebPart extends BaseClientSideWebPart<IWpNewsL
   }
  
   public async onInit(): Promise<void> {
+    console.log('[NEWS] onInit at', Math.round(performance.now()), 'ms');
     await this._loadCSS();
   }
  
   private _viewerLoaded: boolean = false;
  
   // Load jQuery and news-list.js (selection, viewer, loader, back button)
+  // Start downloading the scripts early so loadScript later finds them in the browser cache
+private _preloadScripts(): void {
+  const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+  ['jquery-3.6.0.js', 'news-list.js'].forEach((name: string) => {
+    const link: HTMLLinkElement = document.createElement('link');
+    link.rel = 'preload';
+    link.as = 'script';
+    link.href = `${baseUrl}/SiteAssets/resources/js/${name}`;
+    document.head.appendChild(link);
+  });
+}
   private async _loadNewsViewer(): Promise<void> {
     const baseUrl: string = this.context.pageContext.web.absoluteUrl;
     try {
