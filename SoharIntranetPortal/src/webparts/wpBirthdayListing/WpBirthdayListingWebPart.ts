@@ -91,9 +91,13 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
 
   // Get data from SharePoint list
   private async _getListData(apiUrl: string): Promise<ISPList[]> {
+  const allItems: ISPList[] = [];
+  let nextUrl: string | undefined = apiUrl;
+
+  while (nextUrl) {
     const response: SPHttpClientResponse =
       await this.context.spHttpClient.get(
-        apiUrl,
+        nextUrl,
         SPHttpClient.configurations.v1
       );
 
@@ -103,10 +107,19 @@ export default class WpBirthdayListingWebPart extends BaseClientSideWebPart<IWpB
       );
     }
 
-    const data: ISPLists = await response.json();
-    return data.value || [];
+    const data: any = await response.json();
+
+    const items: ISPList[] = data.value || data.d?.results || [];
+    allItems.push(...items);
+
+    nextUrl =
+      data["@odata.nextLink"] ||
+      data["odata.nextLink"] ||
+      data.d?.__next;
   }
 
+  return allItems;
+}
   // Extract year and month from BirthDate
   // Supports SharePoint ISO date and MM/DD/YYYY formats
  private _getBirthDateParts(

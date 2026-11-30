@@ -36,7 +36,7 @@ const LIST_TITLE: string = 'DocLibraryList';
 export default class WpDocLibraryListingWebPart extends BaseClientSideWebPart<IWpDocLibraryListingWebPartProps> {
 
   public async render(): Promise<void> {
-    const webUrl: string = 'https://soharaluminium5.sharepoint.com/sites/DevPortal';
+    const webUrl: string = this.context.pageContext.web.absoluteUrl;
     const homeUrl: string = `${webUrl}/SitePages/Home.aspx?env=WebViewList`;
 
     // Show page header with loader until data is ready
@@ -139,7 +139,7 @@ export default class WpDocLibraryListingWebPart extends BaseClientSideWebPart<IW
   // }
 
   private _loadCSS(): void {
-    const baseUrl: string = "https://soharaluminium5.sharepoint.com/sites/DevPortal";
+      const baseUrl: string = this.context.pageContext.web.absoluteUrl;
 
     // // Load all CSS files in parallel
     // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/variable.css`);

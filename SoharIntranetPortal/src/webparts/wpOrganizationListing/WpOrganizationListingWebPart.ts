@@ -99,18 +99,12 @@ export default class WpOrganizationListingWebPart
 
       // Display all events initially
       this._renderFilteredEvents();
-      window.dispatchEvent(
-        new Event('organizationEventsLoaded')
-      );
 
     } catch (error) {
 
       console.error('Error loading events:', error);
 
       this._setContent(wpEventsListing.noRecordHtml);
-      window.dispatchEvent(
-        new Event('organizationEventsLoaded')
-      );
     }
   }
 
@@ -472,10 +466,35 @@ export default class WpOrganizationListingWebPart
       return '';
     }
 
-    const doc: Document =
-      new DOMParser().parseFromString(html, 'text/html');
+   const doc: Document =
+  new DOMParser().parseFromString(html, 'text/html');
+ 
+const body: HTMLElement = doc.body;
 
-    const body: HTMLElement = doc.body;
+// Remove dangerous HTML elements
+const dangerousElements: NodeListOf<Element> =
+  body.querySelectorAll(
+    'script, iframe, object, embed, form, input, button, svg'
+  );
+ 
+for (let i = 0; i < dangerousElements.length; i++) {
+  dangerousElements[i].remove();
+}
+ 
+// Remove event-handler attributes
+const allElements: NodeListOf<Element> =
+  body.querySelectorAll('*');
+ 
+for (let i = 0; i < allElements.length; i++) {
+  const attributes: Attr[] =
+    Array.prototype.slice.call(allElements[i].attributes);
+ 
+  for (let j = 0; j < attributes.length; j++) {
+    if (/^on/i.test(attributes[j].name)) {
+      allElements[i].removeAttribute(attributes[j].name);
+    }
+  }
+}
 
     const visibleText: string =
       (body.textContent || '')

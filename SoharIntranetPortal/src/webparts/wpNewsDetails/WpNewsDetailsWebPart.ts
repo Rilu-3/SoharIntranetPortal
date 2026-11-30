@@ -103,7 +103,10 @@ export default class WpNewsDetailsWebPart extends BaseClientSideWebPart<IWpNewsD
       mainContent: this._formatRichText(item.MainContent || ""),
       imageUrl: this._getImageUrl(item, "News")
     };
-    return NewsDetails.detailsHtml(view);
+    const homeUrl = `${this.context.pageContext.web.absoluteUrl}/SitePages/Home.aspx?env=WebViewList`;
+
+    return NewsDetails.detailsHtml(view)
+    .replace(/__HOME_URL__/g, homeUrl);
   }
 
   // Update the web part content area

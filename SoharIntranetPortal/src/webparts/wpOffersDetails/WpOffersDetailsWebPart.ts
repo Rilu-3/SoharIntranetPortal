@@ -101,7 +101,10 @@ export default class WpOffersDetailsWebPart extends BaseClientSideWebPart<IWpOff
       contact: item.Contact !== null && item.Contact !== undefined ? escape(String(item.Contact)) : "",
       imageUrl: this._getImageUrl(item, "Offers")
     };
-    return OffersDetails.detailsHtml(view);
+    const homeUrl = `${this.context.pageContext.web.absoluteUrl}/SitePages/Home.aspx?env=WebViewList`;
+
+    return OffersDetails.detailsHtml(view)
+      .replace(/__HOME_URL__/g, homeUrl);
   }
 
   // Update the web part content area

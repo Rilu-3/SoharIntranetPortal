@@ -90,7 +90,10 @@ export default class WpAnnouncementDetailsWebPart extends BaseClientSideWebPart<
         : "",
       imageUrl: this._getImageUrl(item, "Announcements")
     };
-    return AnnouncementDetails.detailsHtml(view);
+   const homeUrl = `${this.context.pageContext.web.absoluteUrl}/SitePages/Home.aspx?env=WebViewList`;
+
+   return AnnouncementDetails.detailsHtml(view)
+   .replace(/__HOME_URL__/g, homeUrl);
   }
  
   // Update the web part content area

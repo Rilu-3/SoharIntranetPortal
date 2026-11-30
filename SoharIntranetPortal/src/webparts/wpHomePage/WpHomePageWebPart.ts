@@ -135,6 +135,20 @@ interface INewJoiner {
   Status: string;
 }
 
+interface ISharePointCollectionResponse<T> {
+  value: T[];
+  '@odata.nextLink'?: string;
+}
+interface IUpcomingEvent {
+  Id: number;
+  Title: string;
+  EventDate: string;
+  StartTime: string;
+  EndTime: string;
+  Location: string;
+  Status: string;
+  Link: string;
+}
 export default class WpHomePageWebPart extends BaseClientSideWebPart<IWpHomePageWebPartProps> {
 
   private newsCentreItems: INewsItem[] = [];
@@ -374,13 +388,33 @@ private waitForLibraries(timeout: number = 20000): Promise<void> {
     this.socialMediaObserver.observe(document.body, { childList: true, subtree: true });
   }
 
- private async _getSiteOffsetMinutes(webUrl: string): Promise<number> {
-  const response: SPHttpClientResponse = await this.context.spHttpClient.get(
-    `${webUrl}/_api/web/RegionalSettings/TimeZone`,
-    SPHttpClient.configurations.v1
-  );
-  const json = await response.json();
-  return -json.Information.Bias; // Abu Dhabi/Muscat = 240
+private async _getSiteOffsetMinutes(webUrl: string): Promise<number> {
+  try {
+    const response: SPHttpClientResponse = await this.context.spHttpClient.get(
+      `${webUrl}/_api/web/RegionalSettings/TimeZone`,
+      SPHttpClient.configurations.v1
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Timezone request failed: ${response.status} ${response.statusText}`
+      );
+    }
+
+    const json = await response.json();
+    const bias = json?.Information?.Bias;
+
+    if (typeof bias !== 'number' || isNaN(bias) || !isFinite(bias)) {
+      throw new Error('Timezone Bias is missing or invalid.');
+    }
+
+    return -bias;
+  } catch (error) {
+    console.error('Error loading SharePoint timezone. Using fallback offset:', error);
+
+    // Existing code comment identifies Abu Dhabi/Muscat as UTC+4.
+    return 240;
+  }
 }
  
 private async _getActiveDateFilter(webUrl: string): Promise<string> {
@@ -406,8 +440,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
       workbenchContent.style.maxWidth = 'none';
     }
 
-   const filter = `Status eq 'Active' and ${ await this._getActiveDateFilter(this.context.pageContext.web.absoluteUrl) }`;
- 
+  
 
     const baseUrl = this.context.pageContext.web.absoluteUrl;
     const resourceUrl = `${baseUrl}/SiteAssets/resources`;
@@ -415,11 +448,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
     const arrowIconUrl = `${baseUrl}/SiteAssets/resources/images/icons/arrow-right-short.svg`;
 
     const newsApiUrl = `${baseUrl}/_api/web/lists/getbytitle('News')/items?$select=Id,Title,ShortDescription,Category,MainContent,PublishedDate,Status&$filter=Status eq 'Active'&$orderby=PublishedDate desc&$top=500`;
-    const AnnouncementApiUrl = `${baseUrl}/_api/web/lists/GetByTitle('Announcements')/items`
-    + `?$select=Id,Title,ShortDescription,Created,Status,StartDate,EndDate`
-    +`&$filter=(${filter}) and Status eq 'Active'`
-    + `&$orderby=StartDate desc,Created desc`
-    + `&$top=3`;
+
     const OfferApiUrl = `${baseUrl}/_api/web/lists/GetByTitle('Offers')/items?$select=Id,Title,Description,Created,Status&$filter=Status eq 'Active'&$orderby=Created desc&$top=3`;
     const NewJoinersApiUrl = `${baseUrl}/_api/web/lists/GetByTitle('New_Joiners')/items?$select=Id,Title,EmployeePhoto,Department,JoiningDate,Status&$filter=Status eq 'Active'&$orderby=JoiningDate desc&$top=50`;
 
@@ -428,7 +457,17 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
      *    so every section is visible straight away.
      */
     this.domElement.innerHTML = Wrapper.wrapperHtml;
-        this.domElement.querySelector('#quick-links-container')!.innerHTML = QuickLinks.allElementsHtml;
+    const quickLinksHtml = QuickLinks.allElementsHtml
+  .replace(
+    /__KEY_LINK_ICON_URL__/g,
+    `${baseUrl}/SiteAssets/resources/images/icons/section-titles/link.png`
+  )
+  .replace(
+    /__KEY_FAVOURITE_ICON_URL__/g,
+    `${baseUrl}/SiteAssets/resources/images/icons/section-titles/favourite.svg`
+  );
+
+    this.domElement.querySelector('#quick-links-container')!.innerHTML = quickLinksHtml;
     this.domElement.querySelector('#banner-container')!.innerHTML = BannerTemplate.bannerHtml;
     this.domElement.querySelector('#announcement-offer-container')!.innerHTML = AnnouncementOffer.allElementsHtml.replace(/__RESOURCE_URL__/g, resourceUrl);
     this.domElement.querySelector('#news-container')!.innerHTML = NewsCentre.allElementsHtml.replace(/__RESOURCE_URL__/, resourceUrl);
@@ -459,7 +498,20 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
     this.setupViewAllLink(arrowIconUrl);
     this.newsCentreSetupDocumentPreview();
 
-    /*
+    // Get the date filter after the layout is rendered.
+    const filter = `Status eq 'Active' and ${
+      await this._getActiveDateFilter(baseUrl)
+    }`;
+
+    // Announcement API
+    const AnnouncementApiUrl =
+      `${baseUrl}/_api/web/lists/GetByTitle('Announcements')/items`
+      + `?$select=Id,Title,ShortDescription,Created,Status,StartDate,EndDate`
+      + `&$filter=(${filter}) and Status eq 'Active'`
+      + `&$orderby=StartDate desc,Created desc`
+      + `&$top=3`;
+
+        /*
      * 3. Load every section in parallel.
      *    Each section initialises its own Swiper / tabs as soon as
      *    its own data is ready, so the banner no longer waits for
@@ -522,6 +574,7 @@ private async _getActiveDateFilter(webUrl: string): Promise<string> {
       })
     ]);
   }
+  
 
   // ==================== NEWS CENTRE ====================
 
@@ -949,40 +1002,48 @@ private async loadEvents(
   const startDate = new Date(year, month, day, 0, 0, 0);
   const endDate = new Date(year, month, day + 1, 0, 0, 0);
 
-  const url = `${siteUrl}/_api/web/lists/getbytitle('Upcoming Events')/items?$select=Id,Title,EventDate,StartTime,EndTime,Location,Status,Link&$filter=EventDate ge datetime'${startDate.toISOString()}' and EventDate lt datetime'${endDate.toISOString()}'&$orderby=EventDate asc`;
+  const url =
+    `${siteUrl}/_api/web/lists/getbytitle('Upcoming Events')/items` +
+    `?$select=Id,Title,EventDate,StartTime,EndTime,Location,Status,Link` +
+    `&$filter=EventDate ge datetime'${startDate.toISOString()}' and EventDate lt datetime'${endDate.toISOString()}'` +
+    `&$orderby=EventDate asc&$top=500`;
 
   try {
-    const response: SPHttpClientResponse =
-      await this.context.spHttpClient.get(
-        url,
-        SPHttpClient.configurations.v1,
-        {
-          headers: {
-            Accept: 'application/json;odata=nometadata'
+    const allItems: IUpcomingEvent[] = [];
+    let nextUrl: string | undefined = url;
+
+    while (nextUrl) {
+      const response: SPHttpClientResponse =
+        await this.context.spHttpClient.get(
+          nextUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
           }
-        }
-      );
+        );
 
-    if (!response.ok) {
-      console.error(
-        'Error loading organizational events:',
-        response.status,
-        response.statusText
-      );
+      if (!response.ok) {
+        throw new Error(
+          `Events request failed: ${response.status} ${response.statusText}`
+        );
+      }
 
-      this.events = [];
-      return;
+      const data: ISharePointCollectionResponse<IUpcomingEvent> =
+        await response.json();
+
+      const items: IUpcomingEvent[] = data.value || [];
+      allItems.push(...items);
+
+      nextUrl = data['@odata.nextLink'];
     }
 
-    const data = await response.json();
-
     // Detect browser timezone automatically
-    const userTimeZone =
+    const userTimeZone: string =
       Intl.DateTimeFormat().resolvedOptions().timeZone;
 
- 
-
-    this.events = (data.value || []).map((event: any) => ({
+    this.events = allItems.map((event: IUpcomingEvent) => ({
       ...event,
 
       StartTime: this.convertEventTimeToUserLocal(
@@ -997,7 +1058,6 @@ private async loadEvents(
         userTimeZone
       )
     }));
-
 
   } catch (error) {
     console.error('Error loading organizational events:', error);
@@ -1055,51 +1115,86 @@ private convertEventTimeToUserLocal(
 }
  
 
-  private async loadOrganizationalEventDates(year: number, month: number): Promise<void> {
-    const siteUrl = this.context.pageContext.web.absoluteUrl;
-    const startDate = new Date(year, month, 1, 0, 0, 0);
-    const endDate = new Date(year, month + 1, 1, 0, 0, 0);
+private async loadOrganizationalEventDates(
+  year: number,
+  month: number
+): Promise<void> {
 
-    const url = `${siteUrl}/_api/web/lists/getbytitle('Upcoming Events')/items?$select=EventDate,Status,Title&$filter=EventDate ge datetime'${startDate.toISOString()}' and EventDate lt datetime'${endDate.toISOString()}' and Status eq 'Active'`;
+  const siteUrl = this.context.pageContext.web.absoluteUrl;
 
-    try {
-      const response: SPHttpClientResponse = await this.context.spHttpClient.get(url, SPHttpClient.configurations.v1, { headers: { Accept: 'application/json;odata=nometadata' } });
+  const startDate = new Date(year, month, 1, 0, 0, 0);
+  const endDate = new Date(year, month + 1, 1, 0, 0, 0);
+
+  const url =
+    `${siteUrl}/_api/web/lists/getbytitle('Upcoming Events')/items` +
+    `?$select=EventDate,Status,Title` +
+    `&$filter=EventDate ge datetime'${startDate.toISOString()}' and EventDate lt datetime'${endDate.toISOString()}' and Status eq 'Active'` +
+    `&$top=500`;
+
+  try {
+    const allItems: IUpcomingEvent[] = [];
+    let nextUrl: string | undefined = url;
+
+    // Fetch all pages
+    while (nextUrl) {
+      const response: SPHttpClientResponse =
+        await this.context.spHttpClient.get(
+          nextUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
+          }
+        );
 
       if (!response.ok) {
-        this.organizationalEventDates = [];
-        this.organizationalEventTitles = {};
+        throw new Error(
+          `Event dates request failed: ${response.status} ${response.statusText}`
+        );
+      }
+
+      const data: ISharePointCollectionResponse<IUpcomingEvent> =
+        await response.json();
+
+      const items: IUpcomingEvent[] = data.value || [];
+      allItems.push(...items);
+
+      nextUrl = data['@odata.nextLink'];
+    }
+
+    this.organizationalEventDates = [];
+    this.organizationalEventTitles = {};
+
+    allItems.forEach((item: IUpcomingEvent) => {
+
+      const dateKey = this.getDateKey(item.EventDate);
+
+      if (!dateKey) {
         return;
       }
 
-      const data = await response.json();
-      this.organizationalEventDates = [];
-      this.organizationalEventTitles = {};
+      if (this.organizationalEventDates.indexOf(dateKey) === -1) {
+        this.organizationalEventDates.push(dateKey);
+      }
 
-      (data.value || []).forEach((item: { EventDate: string; Status: string; Title: string }) => {
-        const dateKey = this.getDateKey(item.EventDate);
-        if (!dateKey) {
-          return;
-        }
+      const title = item.Title || '';
 
-        if (this.organizationalEventDates.indexOf(dateKey) === -1) {
-          this.organizationalEventDates.push(dateKey);
+      if (title) {
+        if (this.organizationalEventTitles[dateKey]) {
+          this.organizationalEventTitles[dateKey] += `, ${title}`;
+        } else {
+          this.organizationalEventTitles[dateKey] = title;
         }
+      }
+    });
 
-        const title = item.Title || '';
-        if (title) {
-          if (this.organizationalEventTitles[dateKey]) {
-            this.organizationalEventTitles[dateKey] += `, ${title}`;
-          } else {
-            this.organizationalEventTitles[dateKey] = title;
-          }
-        }
-      });
-    } catch (error) {
-      console.error('Error loading organizational event dates:', error);
-      this.organizationalEventDates = [];
-      this.organizationalEventTitles = {};
-    }
+  } catch (error) {
+    console.error('Error loading organizational event dates:', error);
+    this.organizationalEventDates = [];
+    this.organizationalEventTitles = {};
   }
+}
 
 private async loadMyEventDates(
   year: number,
@@ -1108,55 +1203,74 @@ private async loadMyEventDates(
   try {
     const client: MSGraphClientV3 =
       await this.context.msGraphClientFactory.getClient('3');
- 
+
     const startDate = new Date(year, month, 1, 0, 0, 0);
     const endDate = new Date(year, month + 1, 1, 0, 0, 0);
- 
-    const response = await client
-      .api('/me/calendar/calendarView')
-      .header('Prefer', 'outlook.timezone="UTC"')
-      .query({
-        startDateTime: startDate.toISOString(),
-        endDateTime: endDate.toISOString()
-      })
-      .select('start,subject')
-      .orderby('start/dateTime')
-      .get();
- 
+
+    let response: ISharePointCollectionResponse<IOutlookEvent> =
+      await client
+        .api('/me/calendar/calendarView')
+        .header('Prefer', 'outlook.timezone="UTC"')
+        .query({
+          startDateTime: startDate.toISOString(),
+          endDateTime: endDate.toISOString()
+        })
+        .select('start,subject')
+        .orderby('start/dateTime')
+        .get();
+
+    const allEvents: IOutlookEvent[] = [];
+
+    // Fetch all pages
+    while (response) {
+      allEvents.push(...(response.value || []));
+
+      const nextLink: string | undefined =
+        response['@odata.nextLink'];
+
+      if (!nextLink) {
+        break;
+      }
+
+      response = await client
+        .api(nextLink)
+        .header('Prefer', 'outlook.timezone="UTC"')
+        .get();
+    }
+
     this.myEventDates = [];
     this.myEventTitles = {};
- 
-    (response.value || []).forEach((event: IOutlookEvent) => {
+
+    allEvents.forEach((event: IOutlookEvent) => {
       if (!event.start?.dateTime) {
         return;
       }
- 
+
       const dateKey = this.getOutlookDateKey(event.start.dateTime);
- 
+
       if (!dateKey) {
         return;
       }
- 
+
       if (this.myEventDates.indexOf(dateKey) === -1) {
         this.myEventDates.push(dateKey);
       }
- 
+
       const title = event.subject || '';
- 
+
       if (title) {
         this.myEventTitles[dateKey] = this.myEventTitles[dateKey]
           ? `${this.myEventTitles[dateKey]}, ${title}`
           : title;
       }
     });
- 
+
   } catch (error) {
     console.error('Error loading Outlook event dates:', error);
     this.myEventDates = [];
     this.myEventTitles = {};
   }
 }
- 
 
   private getDateKey(dateValue: string): string {
     const date = new Date(dateValue);
@@ -1168,7 +1282,7 @@ private async loadMyEventDates(
 
   // ==================== LOAD MY EVENTS ====================
 
- private async loadMyEvents(
+private async loadMyEvents(
   year: number,
   month: number,
   day: number
@@ -1176,36 +1290,56 @@ private async loadMyEventDates(
   try {
     const client: MSGraphClientV3 =
       await this.context.msGraphClientFactory.getClient('3');
- 
+
     const startDate = new Date(year, month, day, 0, 0, 0);
     const endDate = new Date(year, month, day + 1, 0, 0, 0);
- 
-    const response = await client
-      .api('/me/calendar/calendarView')
-      .header('Prefer', 'outlook.timezone="UTC"')
-      .query({
-        startDateTime: startDate.toISOString(),
-        endDateTime: endDate.toISOString()
-      })
-      .select('id,subject,start,end,location,onlineMeeting')
-      .orderby('start/dateTime')
-      .get();
- 
+
+    let response: ISharePointCollectionResponse<IOutlookEvent> =
+      await client
+        .api('/me/calendar/calendarView')
+        .header('Prefer', 'outlook.timezone="UTC"')
+        .query({
+          startDateTime: startDate.toISOString(),
+          endDateTime: endDate.toISOString()
+        })
+        .select('id,subject,start,end,location,onlineMeeting')
+        .orderby('start/dateTime')
+        .get();
+
+    const allEvents: IOutlookEvent[] = [];
+
+    // Fetch all pages from Microsoft Graph
+    while (response) {
+      allEvents.push(...(response.value || []));
+
+      const nextLink: string | undefined =
+        response['@odata.nextLink'];
+
+      if (!nextLink) {
+        break;
+      }
+
+      response = await client
+        .api(nextLink)
+        .header('Prefer', 'outlook.timezone="UTC"')
+        .get();
+    }
+
     const normalizeUtc = (value?: string): string => {
       if (!value) {
         return '';
       }
- 
+
       return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
         ? value
         : `${value}Z`;
     };
- 
-    this.myEvents = (response.value || []).map(
+
+    this.myEvents = allEvents.map(
       (event: IOutlookEvent, index: number): IEventItem => {
         const startDateTime = normalizeUtc(event.start?.dateTime);
         const endDateTime = normalizeUtc(event.end?.dateTime);
- 
+
         return {
           Id: index + 1,
           Title: event.subject || '',
@@ -1218,7 +1352,7 @@ private async loadMyEventDates(
         };
       }
     );
- 
+
   } catch (error) {
     console.error('Error loading Outlook Calendar events:', error);
     this.myEvents = [];
@@ -1542,29 +1676,56 @@ private parseSharePointTime(timeValue: string): string {
   // ==================== BANNER ====================
 
   private async _getBannerItems(): Promise<void> {
-    try {
-      const siteUrl = this.context.pageContext.web.absoluteUrl;
-      const url = `${siteUrl}/_api/web/lists/getbytitle('Banner')/items?$select=Id,Title,Description,Status,SortOrder,Image,Created&$filter=Status eq 'Active'&$orderby=SortOrder asc,Created desc`;
-      const response = await this.context.spHttpClient.get(url, SPHttpClient.configurations.v1, { headers: { 'Accept': 'application/json;odata=nometadata' } });
+  try {
+    const siteUrl = this.context.pageContext.web.absoluteUrl;
+
+    const url = `${siteUrl}/_api/web/lists/getbytitle('Banner')/items?$select=Id,Title,Description,Status,SortOrder,Image,Created&$filter=Status eq 'Active'&$orderby=SortOrder asc,Created desc&$top=500`;
+
+    const allItems: IBannerItem[] = [];
+    let nextUrl: string | undefined = url;
+
+    while (nextUrl) {
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        nextUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
 
       if (!response.ok) {
         throw new Error(`Banner list request failed: ${response.status}`);
       }
 
-      const data = await response.json();
-      const bannerItems: IBannerItem[] = data.value.filter((item: IBannerItem) => item.Status === 'Active').sort((a: IBannerItem, b: IBannerItem) => a.SortOrder - b.SortOrder);
+      const data: ISharePointCollectionResponse<IBannerItem> =
+       await response.json();
+      const items: IBannerItem[] = data.value || [];
+      allItems.push(...items);
 
-      this._renderBanner(bannerItems);
-    } catch (error) {
-      console.error('Error loading Banner list:', error);
+      nextUrl = data['@odata.nextLink'];
+    }
 
-      const divBanner = this.domElement.querySelector('#divBanner');
-      if (divBanner !== null) {
-        divBanner.innerHTML = BannerTemplate.noRecord;
-      }
+    const bannerItems: IBannerItem[] = allItems
+      .filter((item: IBannerItem) => item.Status === 'Active')
+      .sort(
+        (a: IBannerItem, b: IBannerItem) =>
+          a.SortOrder - b.SortOrder
+      );
+
+    this._renderBanner(bannerItems);
+
+  } catch (error) {
+    console.error('Error loading Banner list:', error);
+
+    const divBanner = this.domElement.querySelector('#divBanner');
+    if (divBanner !== null) {
+      divBanner.innerHTML = BannerTemplate.noRecord;
     }
   }
-
+}
   private _renderBanner(bannerItems: IBannerItem[]): void {
     let allElementsHtml: string = '';
 
@@ -1602,34 +1763,47 @@ private parseSharePointTime(timeValue: string): string {
 
   // ==================== MEDIA GALLERY ====================
 
-  private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
+private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
   const webUrl = this.context.pageContext.web.absoluteUrl;
 
   const configUrl =
-  `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
-  `?$select=Title,SortOrder,Status` +
-  `&$filter=Status eq 'Active'` +
-  `&$orderby=SortOrder asc`;
+    `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
+    `?$select=Title,SortOrder,Status` +
+    `&$filter=Status eq 'Active'` +
+    `&$orderby=SortOrder asc` +
+    `&$top=500`;
 
-  const response = await this.context.spHttpClient.get(
-    configUrl,
-    SPHttpClient.configurations.v1,
-    {
-      headers: {
-        'Accept': 'application/json;odata=nometadata'
-      }
+  const allSites: IMediaGallerySite[] = [];
+  let nextUrl: string | undefined = configUrl;
+
+  while (nextUrl) {
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        nextUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
+
+    if (!response.ok) {
+      throw new Error(
+        `MediaGallerySites request failed: ${response.status}`
+      );
     }
-  );
 
-  if (!response.ok) {
-    throw new Error(
-      `MediaGallerySites request failed: ${response.status}`
-    );
+    const data: ISharePointCollectionResponse<IMediaGallerySite> =
+      await response.json();
+
+    const sites: IMediaGallerySite[] = data.value || [];
+    allSites.push(...sites);
+
+    nextUrl = data['@odata.nextLink'];
   }
 
-  const data = await response.json();
-
-  return data.value as IMediaGallerySite[];
+  return allSites;
 }
 
 
@@ -1651,35 +1825,44 @@ private async _getMediaGalleryItems(): Promise<void> {
           `${sourceSiteUrl}/_api/web/lists/getbytitle('Media_Gallery')/items` +
           `?$select=Id,Title,GalleryTitle,FileLeafRef,FileRef,Status,SortOrder,Created` +
           `&$filter=Status eq 'Active'` +
-          `&$orderby=SortOrder asc,Created desc`;
-         
-        const response = await this.context.spHttpClient.get(
-          galleryUrl,
-          SPHttpClient.configurations.v1,
-          {
-            headers: {
-              'Accept': 'application/json;odata=nometadata'
-            }
+          `&$orderby=SortOrder asc,Created desc` +
+          `&$top=500`;
+
+        let nextUrl: string | undefined = galleryUrl;
+
+        // Fetch all pages from the current site
+        while (nextUrl) {
+          const response: SPHttpClientResponse =
+            await this.context.spHttpClient.get(
+              nextUrl,
+              SPHttpClient.configurations.v1,
+              {
+                headers: {
+                  'Accept': 'application/json;odata=nometadata'
+                }
+              }
+            );
+
+          if (!response.ok) {
+            throw new Error(
+              `Gallery request failed for ${sourceSiteUrl}: ${response.status}`
+            );
           }
-        );
 
-        if (!response.ok) {
-          console.error(
-            `Gallery request failed for ${sourceSiteUrl}: ${response.status}`
+          const data: ISharePointCollectionResponse<IMediaGalleryItem> =
+            await response.json();
+
+          const siteItems: IMediaGalleryItem[] = (data.value || []).map(
+            (item: IMediaGalleryItem) => ({
+              ...item,
+              SourceSiteUrl: sourceSiteUrl
+            })
           );
-          continue;
+
+          allGalleryItems.push(...siteItems);
+
+          nextUrl = data['@odata.nextLink'];
         }
-
-        const data = await response.json();
-
-        const siteItems: IMediaGalleryItem[] = data.value.map(
-          (item: IMediaGalleryItem) => ({
-            ...item,
-            SourceSiteUrl: sourceSiteUrl
-          })
-        );
-
-        allGalleryItems.push(...siteItems);
 
       } catch (siteError) {
         console.error(
@@ -1688,7 +1871,6 @@ private async _getMediaGalleryItems(): Promise<void> {
         );
       }
     }
-
 
     this._renderMediaGallery(allGalleryItems);
 
@@ -1704,8 +1886,6 @@ private async _getMediaGalleryItems(): Promise<void> {
     }
   }
 }
-
-
  private _renderMediaGallery(galleryItems: IMediaGalleryItem[]): void {
   let allElementsHtml: string = '';
 
@@ -2082,48 +2262,57 @@ private async _renderNewJoinersAsync(apiUrl: string): Promise<void> {
   }
 
 
-  private async getQuickLinks(
-    context: WebPartContext
-  ): Promise<IQuickLinksList[]> {
+private async getQuickLinks(
+  context: WebPartContext
+): Promise<IQuickLinksList[]> {
 
-    const webUrl =
-      context.pageContext.web.absoluteUrl;
+  const webUrl = context.pageContext.web.absoluteUrl;
 
-
-    const apiUrl =
+  const apiUrl =
     `${webUrl}` +
     `/_api/web/lists/GetByTitle('Quick_Links')/items` +
     `?$select=Id,Title,Icon,URL,Status,SortOrder,Created` +
-    `&$orderby=SortOrder asc,Created desc`;
+    `&$orderby=SortOrder asc,Created desc` +
+    `&$top=500`;
 
+  const allItems: IQuickLinksList[] = [];
+  let nextUrl: string | undefined = apiUrl;
 
-    const response =
-      await context.spHttpClient.get(
-        apiUrl,
-        SPHttpClient.configurations.v1
-      );
+  try {
+    while (nextUrl) {
+      const response: SPHttpClientResponse =
+        await context.spHttpClient.get(
+          nextUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
+          }
+        );
 
+      if (!response.ok) {
+        throw new Error(
+          `Quick Links request failed: ${response.status}`
+        );
+      }
 
-    if (!response.ok) {
+      const data: ISharePointCollectionResponse<IQuickLinksList> =
+        await response.json();
 
-      console.error(
-        `Quick Links request failed: ${response.status}`
-      );
+      const items: IQuickLinksList[] = data.value || [];
+      allItems.push(...items);
 
-      return [];
-
+      nextUrl = data['@odata.nextLink'];
     }
 
+    return allItems;
 
-    const data =
-      await response.json();
-
-
-    return data.value;
-
+  } catch (error) {
+    console.error('Error loading Quick Links:', error);
+    return [];
   }
-
-
+}
   private async getCurrentUser(
     context: WebPartContext
   ): Promise<any> {
@@ -2508,25 +2697,53 @@ private async _renderNewJoinersAsync(apiUrl: string): Promise<void> {
 
   // ==================== BIRTHDAYS ====================
 
-  private async getBirthdays(context: WebPartContext): Promise<IBirthdayList[]> {
-    const webUrl = context.pageContext.web.absoluteUrl;
-    const endpoint = `${webUrl}/_api/web/lists/getbytitle('Birthday')/items?$select=Id,Title,EmployeePhoto,BirthDate,Status`;
+private async getBirthdays(
+  context: WebPartContext
+): Promise<IBirthdayList[]> {
 
-    try {
-      const response = await context.spHttpClient.get(endpoint, SPHttpClient.configurations.v1, { headers: { Accept: 'application/json;odata=nometadata' } });
+  const webUrl = context.pageContext.web.absoluteUrl;
+  const endpoint =
+    `${webUrl}/_api/web/lists/getbytitle('Birthday')/items` +
+    `?$select=Id,Title,EmployeePhoto,BirthDate,Status&$top=500`;
+
+  const allItems: IBirthdayList[] = [];
+  let nextUrl: string | undefined = endpoint;
+
+  try {
+    while (nextUrl) {
+      const response: SPHttpClientResponse =
+        await context.spHttpClient.get(
+          nextUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
+          }
+        );
 
       if (!response.ok) {
-        console.error('Failed to get birthday data:', response.status, response.statusText);
-        return [];
+        throw new Error(
+          `Failed to get birthday data: ${response.status} ${response.statusText}`
+        );
       }
 
-      const data = await response.json();
-      return data.value;
-    } catch (error) {
-      console.error('Error getting birthday data:', error);
-      return [];
+      const data: ISharePointCollectionResponse<IBirthdayList> =
+        await response.json();
+
+      const items: IBirthdayList[] = data.value || [];
+      allItems.push(...items);
+
+      nextUrl = data['@odata.nextLink'];
     }
+
+    return allItems;
+
+  } catch (error) {
+    console.error('Error getting birthday data:', error);
+    return [];
   }
+}
 
   private getBirthdayImageUrl(photo: any): string {
     if (!photo) {
