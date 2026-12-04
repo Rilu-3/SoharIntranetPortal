@@ -33,6 +33,10 @@ export default class SoharHeaderFooterApplicationCustomizer extends BaseApplicat
   private _listingPageItems: any[] = [];
   private _footerHtml: string = '';
   private _isInitialised: boolean = false;
+
+    private _footerTarget: HTMLElement | undefined;
+  private _footerObserver: MutationObserver | undefined;
+  private _pinQueued: boolean = false;
  
   @override
   public onInit(): Promise<void> {
@@ -58,13 +62,17 @@ export default class SoharHeaderFooterApplicationCustomizer extends BaseApplicat
     return Promise.resolve();
   }
  
-  @override
+   @override
   protected onDispose(): void {
     this.context.application.navigatedEvent.remove(this, this._onNavigated);
     document.removeEventListener('click', this._onDocumentClick);
+    if (this._footerObserver) {
+      this._footerObserver.disconnect();
+      this._footerObserver = undefined;
+    }
+    window.removeEventListener('resize', this._queuePin);
     this._removeLoader();
   }
- 
   // ============================================================
   // INITIALISATION (parallel loading, correct render order)
   // ============================================================
@@ -1041,6 +1049,58 @@ const topContacts: any[] = activeItems
       : '.SPCanvas';
   }
  
+  private _keepFooterAtBottom(footerElement: HTMLElement): void {
+    this._footerTarget = footerElement;
+ 
+    if (!this._footerObserver) {
+      this._footerObserver = new MutationObserver(this._queuePin);
+      this._footerObserver.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener('resize', this._queuePin);
+    }
+ 
+    this._queuePin();
+  }
+ 
+  private _queuePin = (): void => {
+    if (this._pinQueued) {
+      return;
+    }
+    this._pinQueued = true;
+    window.requestAnimationFrame(() => {
+      this._pinQueued = false;
+      this._pinFooter();
+    });
+  };
+ 
+  private _pinFooter(): void {
+    const footer: HTMLElement | undefined = this._footerTarget;
+    if (!footer || !document.body.contains(footer)) {
+      return;
+    }
+ 
+    // Measure the natural position first
+    footer.style.marginTop = '';
+    const naturalMargin: number = parseFloat(window.getComputedStyle(footer).marginTop) || 0;
+    const rect: DOMRect = footer.getBoundingClientRect();
+ 
+    // SharePoint pages usually scroll inside this region instead of the window
+    const scroller: HTMLElement | null = document.querySelector('[data-automation-id="contentScrollRegion"]');
+    let gap: number;
+ 
+    if (scroller && scroller.contains(footer)) {
+      const scrollerTop: number = scroller.getBoundingClientRect().top;
+      const footerBottom: number = rect.bottom - scrollerTop + scroller.scrollTop;
+      gap = scroller.clientHeight - footerBottom;
+    } else {
+      gap = window.innerHeight - (rect.bottom + window.scrollY);
+    }
+ 
+    if (gap > 0) {
+      footer.style.marginTop = `${Math.floor(naturalMargin + gap)}px`;
+    }
+  }
+
+
   private _renderFooter(): void {
     if (!this._footerHtml) {
       return;
@@ -1069,6 +1129,8 @@ const topContacts: any[] = activeItems
         if (spfxBottom) {
           spfxBottom.remove();
         }
+ 
+        this._keepFooterAtBottom(searchPlaceholder);   // <-- added
  
         // Clear the cached reference so it is not reused after removal
         this._bottomPlaceholder = undefined;
@@ -1103,6 +1165,8 @@ const topContacts: any[] = activeItems
  
         spCanvasElement.appendChild(footerElement);
       }
+ 
+      this._keepFooterAtBottom(footerElement);   // <-- added
     } else {
       Log.error(LOG_SOURCE, new Error('Could not load bottom placeholder'));
     }
