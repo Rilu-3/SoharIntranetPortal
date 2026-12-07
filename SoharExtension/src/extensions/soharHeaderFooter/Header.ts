@@ -37,7 +37,7 @@ constructor(
  
             <a
               class="navbar-brand"
-              href="/sites/DevPortal/SitePages/Home.aspx?env=WebViewList"
+              href="${this.siteUrl}/SitePages/Home.aspx?env=WebViewList"
               target="_self"
               data-interception="off">
  
@@ -142,7 +142,7 @@ constructor(
  
                   <a class="nav-link active-nav-link d-flex align-items-center gap-2"
                     aria-current="page"
-                    href="/sites/DevPortal/SitePages/Home.aspx?env=WebViewList"
+                    href="${this.siteUrl}/SitePages/Home.aspx?env=WebViewList"
                     target="_self" data-interception="off">
  
                     <img class="nav-menu-icon"
@@ -250,7 +250,7 @@ constructor(
                                   <img class="sub-menu-icon sub-menu-icon-default"
                                     src="${iconUrl}" alt="" />
  
-                                  <div class="doc-centre-title">${title}</div>
+                                  <div class="doc-centre-title">${this._escapeHtml(title)}</div>
  
                                 </div>
  
