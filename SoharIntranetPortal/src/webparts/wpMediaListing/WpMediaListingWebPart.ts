@@ -31,16 +31,17 @@ export interface IMediaFolder {
   Name: string;
   ServerRelativeUrl: string;
   SiteUrl: string;
-  TimeCreated: string;
+  Modified: string;
   ThumbnailUrl?: string;
+  Status?: string;
 }
+
 
 export interface IMediaImage {
   Name: string;
   ServerRelativeUrl: string;
-  TimeLastModified: string;
+  TimeCreated: string;
 }
-
 export default class WpMediaListingWebPart
   extends BaseClientSideWebPart<IWpMediaListingWebPartProps> {
 
@@ -146,15 +147,15 @@ public async render(): Promise<void> {
                 }
 
                 return {
-                  Name: folder.Name,
-                  ServerRelativeUrl: folder.ServerRelativeUrl,
-                  SiteUrl: sourceSiteUrl,
-                  TimeCreated: folder.TimeCreated,
-                  ThumbnailUrl: new URL(
-                    latestImage.ServerRelativeUrl,
-                    sourceSiteUrl
-                  ).toString()
-                } as IMediaFolder;
+  Name: folder.Name,
+  ServerRelativeUrl: folder.ServerRelativeUrl,
+  SiteUrl: sourceSiteUrl,
+  Modified: folder.Modified,
+  ThumbnailUrl: new URL(
+    latestImage.ServerRelativeUrl,
+    sourceSiteUrl
+  ).toString()
+} as IMediaFolder;
 
               } catch (folderError) {
 
@@ -192,7 +193,7 @@ public async render(): Promise<void> {
     // Promise.all keeps the original site order (SortOrder)
     const allFolders: IMediaFolder[] =
       ([] as IMediaFolder[]).concat(...siteResults);
-
+    
     // STEP 5: Store folders
     this._mediaFolders = allFolders;
 
@@ -265,36 +266,50 @@ public async render(): Promise<void> {
   // GET FOLDERS FROM MEDIA_GALLERY LIBRARY
   // ---------------------------------------
 
-  private async _getMediaFolders(
-    siteUrl: string
-  ): Promise<IMediaFolder[]> {
+private async _getMediaFolders(
+  siteUrl: string
+): Promise<IMediaFolder[]> {
 
   const apiUrl =
   `${siteUrl}/_api/web/lists/getbytitle('Media_Gallery')/RootFolder/Folders` +
-  `?$select=Name,ServerRelativeUrl,TimeCreated&$top=500`;
+  `?$select=Name,ServerRelativeUrl,TimeLastModified,ListItemAllFields/Status` +
+  `&$expand=ListItemAllFields` +
+  `&$orderby=TimeLastModified desc` +
+  `&$top=500`;
 
-    const response: SPHttpClientResponse =
-      await this.context.spHttpClient.get(
-        apiUrl,
-        SPHttpClient.configurations.v1,
-        {
-          headers: {
-            'Accept': 'application/json;odata=nometadata'
-          }
+  const response: SPHttpClientResponse =
+    await this.context.spHttpClient.get(
+      apiUrl,
+      SPHttpClient.configurations.v1,
+      {
+        headers: {
+          'Accept': 'application/json;odata=nometadata'
         }
-      );
+      }
+    );
 
-    if (!response.ok) {
-      throw new Error(
-        `Folder fetch failed: ${response.status} ${response.statusText}`
-      );
-    }
-
-    const data = await response.json();
-
-    return (data.value || []) as IMediaFolder[];
+  if (!response.ok) {
+    throw new Error(
+      `Folder fetch failed: ${response.status} ${response.statusText}`
+    );
   }
 
+  const data = await response.json();
+
+ const folders: IMediaFolder[] =
+  (data.value || []).map((folder: any) => ({
+    Name: folder.Name,
+    ServerRelativeUrl: folder.ServerRelativeUrl,
+    SiteUrl: siteUrl,
+    Modified: folder.TimeLastModified,
+    Status: folder.ListItemAllFields?.Status
+  }));
+
+return folders.filter((folder: IMediaFolder) =>
+  folder.Name.toLowerCase() !== 'forms' &&
+  folder.Status === 'Active'
+);
+}
   // ---------------------------------------
   // GET IMAGES FROM SELECTED FOLDER
   // ---------------------------------------
@@ -309,9 +324,9 @@ public async render(): Promise<void> {
 
     const apiUrl =
       `${siteUrl}/_api/web/GetFolderByServerRelativeUrl('${safeFolderUrl}')/Files` +
-    `?$select=Name,ServerRelativeUrl,TimeLastModified` +
-      `&$orderby=TimeLastModified desc` +
-      `&$top=500`;
+    `?$select=Name,ServerRelativeUrl,TimeCreated` +
+    `&$orderby=TimeCreated desc` +
+    `&$top=500`;
 
     const response: SPHttpClientResponse =
       await this.context.spHttpClient.get(
@@ -336,11 +351,15 @@ public async render(): Promise<void> {
       (data.value || []) as IMediaImage[];
 
     // Keep image files only
-    return files.filter((file: IMediaImage) => {
-      return /\.(jpg|jpeg|png|gif|bmp|webp|jfif|svg)$/i.test(
-        file.Name
-      );
-    });
+    return files
+  .filter((file: IMediaImage) =>
+    /\.(jpg|jpeg|png|gif|bmp|webp|jfif|svg)$/i.test(file.Name)
+  )
+  .sort((a: IMediaImage, b: IMediaImage) =>
+    new Date(b.TimeCreated).getTime() -
+    new Date(a.TimeCreated).getTime()
+  );
+   
   }
 
 
@@ -354,11 +373,11 @@ private _populateFilterOptions(): void {
 
   this._mediaFolders.forEach((folder: IMediaFolder) => {
 
-    if (!folder.TimeCreated) {
-      return;
-    }
+   if (!folder.Modified) {
+  return;
+}
 
-    const date = new Date(folder.TimeCreated);
+   const date = new Date(folder.Modified);
 
     if (isNaN(date.getTime())) {
       return;
@@ -454,12 +473,11 @@ private _renderFolderCards(): void {
     }))
     .filter((item) => {
 
-      if (!item.folder.TimeCreated) {
-        return false;
-      }
+if (!item.folder.Modified) {
+  return false;
+}
 
-      const date = new Date(item.folder.TimeCreated);
-
+const date = new Date(item.folder.Modified);
       if (isNaN(date.getTime())) {
         return false;
       }
@@ -802,9 +820,9 @@ private _bindFilterEvents(): void {
 
     const apiUrl =
       `${siteUrl}/_api/web/GetFolderByServerRelativeUrl('${safeFolderUrl}')/Files` +
-      `?$select=Name,ServerRelativeUrl,TimeLastModified` +
-      `&$orderby=TimeLastModified desc` +
-      `&$top=20`;
+      `?$select=Name,ServerRelativeUrl,TimeCreated` +
+      `&$orderby=TimeCreated desc` +
+      `&$top=500`;
 
     const response: SPHttpClientResponse =
       await this.context.spHttpClient.get(
@@ -851,8 +869,7 @@ private _bindFilterEvents(): void {
 
 
 private get _cacheKey(): string {
-  return `MediaGalleryFolders_${this.context.pageContext.web.id}`;
-}
+return `MediaGalleryFolders_${this.context.pageContext.web.id}_v2`;}
 
 private _loadFromCache(): IMediaFolder[] | null {
   try {

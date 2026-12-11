@@ -47,6 +47,7 @@ interface IBannerItem {
 
 interface IMediaGallerySite {
   Title: string;
+  SortOrder: number;
 }
 
 interface IMediaGalleryFolder {
@@ -55,6 +56,7 @@ interface IMediaGalleryFolder {
   SourceSiteUrl: string;
   LatestImageUrl: string;
   Images: string[];
+  TimeLastModified: string;
 }
 
 // Interface used for both Outlook My Events and SharePoint Organizational Events
@@ -1919,7 +1921,13 @@ private async _getMediaGalleryItems(): Promise<void> {
   const allFolders: IMediaGalleryFolder[] = [];
 
   try {
-    const activeSites = await this._getMediaGallerySites();
+   const activeSites = await this._getMediaGallerySites();
+
+activeSites.sort(
+  (a, b) => Number(a.SortOrder) - Number(b.SortOrder)
+);
+
+
     const webUrl = this.context.pageContext.web.absoluteUrl;
 
     for (const site of activeSites) {
@@ -1953,9 +1961,11 @@ private async _getMediaGalleryItems(): Promise<void> {
         const escapedRoot = libraryRoot.replace(/'/g, "''");
 
         // 2. Get folders from the library
-        const foldersApiUrl =
-          `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedRoot}')/Folders` +
-          `?$select=Name,ServerRelativeUrl&$top=500`;
+      const foldersApiUrl =
+        `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedRoot}')/Folders` +
+        `?$select=Name,ServerRelativeUrl,TimeLastModified,ListItemAllFields/Status` +
+        `&$expand=ListItemAllFields` +
+        `&$orderby=TimeLastModified desc&$top=500`;
 
         const foldersResponse = await this.context.spHttpClient.get(
           foldersApiUrl,
@@ -1973,10 +1983,14 @@ private async _getMediaGalleryItems(): Promise<void> {
           );
         }
 
-        const foldersData = await foldersResponse.json();
-        const folders = foldersData.value || [];
+       const foldersData = await foldersResponse.json();
 
-        // 3. Get all images from each folder
+        const folders = (foldersData.value || []).filter(
+            (folder: any) =>
+              folder.Name !== 'Forms' &&
+              folder.ListItemAllFields?.Status === 'Active'
+          );
+                // 3. Get all images from each folder
         for (const folder of folders) {
           if (folder.Name === 'Forms') {
             continue;
@@ -1986,9 +2000,9 @@ private async _getMediaGalleryItems(): Promise<void> {
             folder.ServerRelativeUrl.replace(/'/g, "''");
 
           const filesApiUrl =
-            `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedFolder}')/Files` +
-            `?$select=Name,ServerRelativeUrl,TimeLastModified` +
-            `&$orderby=TimeLastModified desc&$top=500`;
+          `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedFolder}')/Files` +
+          `?$select=Name,ServerRelativeUrl,TimeCreated` +
+          `&$orderby=TimeCreated desc&$top=500`;
 
           const filesResponse = await this.context.spHttpClient.get(
             filesApiUrl,
@@ -2026,13 +2040,14 @@ private async _getMediaGalleryItems(): Promise<void> {
           );
 
           // 5. Store folder details
-          allFolders.push({
-            Name: folder.Name,
-            ServerRelativeUrl: folder.ServerRelativeUrl,
-            SourceSiteUrl: sourceSiteUrl,
-            LatestImageUrl: imageUrls[0],
-            Images: imageUrls
-          });
+        allFolders.push({
+      Name: folder.Name,
+      ServerRelativeUrl: folder.ServerRelativeUrl,
+      SourceSiteUrl: sourceSiteUrl,
+      LatestImageUrl: imageUrls[0],
+      Images: imageUrls,
+      TimeLastModified: folder.TimeLastModified
+    });
         }
 
       } catch (siteError) {

@@ -134,7 +134,7 @@ public static galleryModalHtml: string = `
 
         <div class="modal-body gallery-modal-content">
 
-    <div class="w-100 h-100 position-relative gallery-swiper-wrapper" style="width: min(1280px, calc(100vw - 80px)) !important;">
+    <div class="w-100 h-100 position-relative gallery-swiper-wrapper" style="width: min(900px, calc(100vw - 80px)) !important;">
 
         <div class="w-100 h-100 gallery-modal-swiper swiper">
             <div class="swiper-wrapper"></div>
