@@ -79,7 +79,7 @@ export default class NewsDetails {
                     <span>Home</span>
                   </a>
                 </li>
-                <li class="breadcrumb-item" aria-current="page">ANNOUNCEMENT DETAILS</li>
+                <li class="breadcrumb-item" aria-current="page">DETAILS</li>
               </ol>
             </div>
           </div>

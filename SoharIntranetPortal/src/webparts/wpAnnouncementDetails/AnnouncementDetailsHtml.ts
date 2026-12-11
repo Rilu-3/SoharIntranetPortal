@@ -57,7 +57,7 @@ export default class AnnouncementDetails {
                     <span>Home</span>
                   </a>
                 </li>
-                <li class="breadcrumb-item" aria-current="page">DETAILS</li>
+                <li class="breadcrumb-item" aria-current="page">ANNOUNCEMENT DETAILS</li>
               </ol>
             </div>
           </div>

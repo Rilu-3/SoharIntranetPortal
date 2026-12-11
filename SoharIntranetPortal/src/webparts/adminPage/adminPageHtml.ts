@@ -32,10 +32,10 @@ export default class adminPageHtml {
                           <span>Home</span>
                         </a>
                       </li>
-                      <li class="breadcrumb-item" aria-current="page">Lists</li>
+                     <li class="breadcrumb-item" aria-current="page">Admin Page</li>
                     </ol>
                   </div>
-                  <p class="font-bold font-bold text-lg md-text-xl text-color-primary">LISTS</p>
+                  <p class="font-bold font-bold text-lg md-text-xl text-color-primary">ADMIN PAGE</p>
                 </div>
               </div>
  

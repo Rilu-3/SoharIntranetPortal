@@ -1,8 +1,14 @@
-
 export interface IMediaCardView {
   title: string;
   caption: string;
   imageUrl: string;
+}
+export interface IMediaFolderCardView {
+  title: string;
+  caption: string;
+  imageUrl: string;
+  folderUrl: string;
+  index: number;
 }
 
 export default class wpMediaListing {
@@ -100,40 +106,50 @@ export default class wpMediaListing {
   }
 
   // Gallery Image Modal
-  public static galleryModalHtml: string = `
-    <div class="modal fade" id="galleryModal" tabindex="-1" aria-labelledby="galleryModal" aria-hidden="true">
-      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable gallery-modal">
-        <div class="modal-content py-2 px-2">
+ 
+public static galleryModalHtml: string = `
+  <div class="modal fade" id="galleryModal" tabindex="-1" 
+       aria-labelledby="galleryModal" aria-hidden="true">
 
-          <div class="gallery-modal-header d-flex justify-content-end me-2 mt-0">
-            <svg class="cursor-pointer flex-shrink-0"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-              role="button"
-              width="15"
-              height="15"
-              viewBox="0 0 15 15"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg">
-              <path d="M0.666992 0.666016L14.0003 13.9993M0.666992 13.9993L14.0003 0.666016"
-                stroke="#005187"
-                stroke-width="1.33333"
-                stroke-linecap="round"
-                stroke-linejoin="round" />
-            </svg>
-          </div>
+<div class="modal-dialog modal-dialog-centered gallery-modal">
+    <div class="modal-content py-2 px-2">
 
-          <div class="modal-body gallery-modal-content">
-            <img id="galleryModalImage"
-              src=""
-              alt="Gallery Image"
-              class="img-fluid">
-          </div>
-
+        <div class="gallery-modal-header d-flex justify-content-end me-2 mt-2">
+          <svg class="cursor-pointer flex-shrink-0"
+            data-bs-dismiss="modal"
+            aria-label="Close"
+            role="button"
+            width="15"
+            height="15"
+            viewBox="0 0 15 15"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg">
+            <path d="M0.666992 0.666016L14.0003 13.9993M0.666992 13.9993L14.0003 0.666016"
+              stroke="#005187"
+              stroke-width="1.33333"
+              stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
         </div>
+
+        <div class="modal-body gallery-modal-content">
+
+    <div class="w-100 h-100 position-relative gallery-swiper-wrapper" style="width: min(1280px, calc(100vw - 80px)) !important;">
+
+        <div class="w-100 h-100 gallery-modal-swiper swiper">
+            <div class="swiper-wrapper"></div>
+        </div>
+
+        <div class="swiper-button-next swiper-btn-common gallery-swiper-modal-next"></div>
+        <div class="swiper-button-prev swiper-btn-common gallery-swiper-modal-prev"></div>
+
+    </div>
+    </div>
+
       </div>
     </div>
-  `;
+  </div>
+`;
 
   // Loading state (Bootstrap spinner)
   public static loadingHtml: string = `
@@ -142,6 +158,16 @@ export default class wpMediaListing {
         <span class="visually-hidden">Loading...</span>
       </div>
     </div>`;
+
+ 
+public static modalImageHtml: string = `
+  <div class="swiper-slide gallery-swiper-slide">
+    <img
+      src="__KEY_GALLERY_IMAGE__"
+      alt="__KEY_GALLERY_TITLE__" />
+  </div>
+`;
+
 
   // No records
   public static noRecordHtml: string = `
@@ -165,4 +191,26 @@ export default class wpMediaListing {
         </a>
       </div>`;
   }
+  // Single folder card
+// Single folder card
+public static folderCardHtml(data: IMediaFolderCardView): string {
+  return `
+    <div class="col-12 col-sm-6 col-md-4 col-xl-3">
+      <a href="javascript:void(0)"
+         class="w-100 float-start d-flex flex-column sa-list-col gallery-folder-trigger"
+         data-folder-url="${data.folderUrl}"
+         data-folder-index="${data.index}">
+
+        <div class="sa-list-media w-100 float-start">
+          <img src="${data.imageUrl}" alt="${data.title}" />
+        </div>
+
+        <div class="w-100 d-flex flex-column p-3 gap-2 sa-list-content">
+          <h5 class="line-clamp-3">${data.title}</h5>
+          <p class="line-clamp-3">${data.caption}</p>
+        </div>
+      </a>
+    </div>`;
 }
+}
+

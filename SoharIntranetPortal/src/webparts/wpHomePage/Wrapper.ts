@@ -75,55 +75,47 @@ export default class Wrapper {
   </div>
 
  
-  <div class="modal fade" id="galleryModal" tabindex="-1" aria-labelledby="galleryModal" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable gallery-modal">
-      <div class="modal-content py-2 px-2">
-        <div class="gallery-modal-header d-flex justify-content-end me-2 mt-2">
-          <svg class="cursor-pointer flex-shrink-0" data-bs-dismiss="modal" aria-label="Close" width="15" height="15"
-            viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M0.666992 0.666016L14.0003 13.9993M0.666992 13.9993L14.0003 0.666016" stroke="#005187"
-              stroke-width="1.33333" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </div>
-        <div class="modal-body gallery-modal-content">
-          <!-- <img id="galleryModalImg" src="./resources/images/gallery/gallery-1-lg.png" alt="" /> -->
-          <!-- <video controls>
-            <source src="" type="video/mp4">
-            Your browser does not support the video tag.
-          </video> -->
-          <div class="w-100 float-start position-relative gallery-swiper-wrapper">
-            <div class="w-100 float-start gallery-modal-swiper swiper">
-              <div class="swiper-wrapper">
-                <!-- <div class="swiper-slide gallery-swiper-slide">
-                  <video controls>
-                    <source src="./resources/images/gallery/istockphoto-1253263447-640_adpp_is 1.mp4" type="video/mp4">
-                    Your browser does not support the video tag.
-                  </video>
-                </div> -->
-                <div class="swiper-slide gallery-swiper-slide">
-                  <img src="./resources/images/gallery/gallery-1.jfif" alt="" />
-                </div>
-                <div class="swiper-slide gallery-swiper-slide">
-                  <img src="./resources/images/gallery/gallery-2.jfif" alt="" />
-                </div>
-                <div class="swiper-slide gallery-swiper-slide">
-                  <img src="./resources/images/gallery/gallery-3.jfif" alt="" />
-                </div>
-                <div class="swiper-slide gallery-swiper-slide">
-                  <img src="./resources/images/gallery/gallery-1.jfif" alt="" />
-                </div>
-                <div class="swiper-slide gallery-swiper-slide">
-                  <img src="./resources/images/gallery/gallery-2.jfif" alt="" />
+     <div class="modal fade" id="galleryModal" tabindex="-1" aria-labelledby="galleryModal" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable gallery-modal">
+        <div class="modal-content py-2 px-2">
+
+          <div class="gallery-modal-header d-flex justify-content-end me-2 mt-2">
+            <svg class="cursor-pointer flex-shrink-0"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+              width="15"
+              height="15"
+              viewBox="0 0 15 15"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg">
+              <path d="M0.666992 0.666016L14.0003 13.9993M0.666992 13.9993L14.0003 0.666016"
+                stroke="#005187"
+                stroke-width="1.33333"
+                stroke-linecap="round"
+                stroke-linejoin="round" />
+            </svg>
+          </div>
+
+          <div class="modal-body gallery-modal-content">
+
+            <div class="w-100 float-start position-relative gallery-swiper-wrapper"
+              style="width: min(1280px, calc(100vw - 80px)) !important;">
+
+              <div class="w-100 float-start gallery-modal-swiper swiper">
+                <div class="swiper-wrapper">
                 </div>
               </div>
+
+              <div class="swiper-button-next swiper-btn-common gallery-swiper-modal-next"></div>
+              <div class="swiper-button-prev swiper-btn-common gallery-swiper-modal-prev"></div>
+
             </div>
-            <div class="swiper-button-next swiper-btn-common gallery-swiper-modal-next"></div>
-            <div class="swiper-button-prev swiper-btn-common gallery-swiper-modal-prev"></div>
+
           </div>
+
         </div>
       </div>
     </div>
-  </div>
 
   <div class="modal fade favourite-modal" id="addFavouriteModal" tabindex="-1" aria-labelledby="addFavouriteModalLabel"
     aria-hidden="true">

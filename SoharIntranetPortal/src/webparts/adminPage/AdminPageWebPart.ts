@@ -7,17 +7,15 @@ import adminPageHtml, {
   IAdminListView
 } from './adminPageHtml';
  
-interface ISPList {
+interface IAdminPageItem {
   Title: string;
-  Hidden: boolean;
-  BaseTemplate: number; 
-  RootFolder: {
-    ServerRelativeUrl: string;
-  };
+  Url: { Url: string; Description?: string } | null;
+  SortOrder: number;
+  Status: string;
 }
  
-interface ISPListsResponse {
-  value: ISPList[];
+interface IAdminPageResponse {
+  value: IAdminPageItem[];
 }
  
 export default class AdminPageWebPart
@@ -34,7 +32,7 @@ export default class AdminPageWebPart
     );
  
     try {
-      const lists = await this.getBackendLists();
+      const lists = await this.getAdminPageItems();
  
       const content = lists.length
         ? lists
@@ -60,65 +58,39 @@ export default class AdminPageWebPart
     }
   }
  
-  private async getBackendLists(): Promise<ISPList[]> {
-    const webUrl = this.context.pageContext.web.absoluteUrl;
- 
-    const endpoint =
-    `${webUrl}/_api/web/lists` +
-    `?$select=Id,Title,Hidden,BaseTemplate,` +
-    `RootFolder/ServerRelativeUrl` +
-    `&$expand=RootFolder` +
-    `&$filter=Hidden eq false&$orderby=Title`;
- 
-    const response = await this.context.spHttpClient.get(
-      endpoint,
-      SPHttpClient.configurations.v1,
-      {
-        headers: {
-          Accept: 'application/json;odata=nometadata'
-        }
-      }
-    );
- 
-    if (!response.ok) {
-      throw new Error(
-        `SharePoint API error: ${response.status}`
-      );
-    }
- 
-    const data: ISPListsResponse = await response.json();
- 
-    // Exclude document libraries; retain ordinary SharePoint lists.
-return data.value.filter(
-  list =>
-    list.BaseTemplate !== 101 &&
-    list.Title !== 'Site Pages'
-);
-  }
- 
- 
-private toListView(list: ISPList): IAdminListView {
+private async getAdminPageItems(): Promise<IAdminPageItem[]> {
   const webUrl = this.context.pageContext.web.absoluteUrl;
  
-  const webPath =
-    this.context.pageContext.web.serverRelativeUrl
-      .replace(/\/$/, '');
+  const endpoint =
+    `${webUrl}/_api/web/lists/getbytitle('AdminPage')/items` +
+    `?$select=Title,Url,SortOrder,Status` +
+    `&$filter=Status eq 'Active'` +
+    `&$orderby=SortOrder asc,Title asc` +
+    `&$top=500`;
  
-  const listPath = list.RootFolder.ServerRelativeUrl;
+  const response = await this.context.spHttpClient.get(
+    endpoint,
+    SPHttpClient.configurations.v1,
+    {
+      headers: {
+        Accept: 'application/json;odata=nometadata'
+      }
+    }
+  );
  
-  const relativePath =
-    listPath.indexOf(webPath + '/') === 0
-      ? listPath.substring(webPath.length)
-      : listPath;
+  if (!response.ok) {
+    throw new Error(`SharePoint API error: ${response.status}`);
+  }
  
+  const data: IAdminPageResponse = await response.json();
+  return data.value;
+}
  
-  const listUrl =
-    `${webUrl.replace(/\/$/, '')}${relativePath}`;
- 
-    return {
-      title: list.Title,
-      url: listUrl
-    };
+private toListView(item: IAdminPageItem): IAdminListView {
+  return {
+    title: item.Title,
+    url: item.Url ? item.Url.Url : ''
+  };
 }
  
   protected get dataVersion(): Version {

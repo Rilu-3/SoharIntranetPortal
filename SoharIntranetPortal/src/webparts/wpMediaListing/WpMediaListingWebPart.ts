@@ -1,36 +1,24 @@
-
 import { Version } from '@microsoft/sp-core-library';
 import {
-  type IPropertyPaneConfiguration,
+  IPropertyPaneConfiguration,
   PropertyPaneTextField
 } from '@microsoft/sp-property-pane';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
+import { SPComponentLoader } from '@microsoft/sp-loader';
+import {
+  SPHttpClient,
+  SPHttpClientResponse
+} from '@microsoft/sp-http';
 import { escape } from '@microsoft/sp-lodash-subset';
 
 import * as strings from 'WpMediaListingWebPartStrings';
-import { SPComponentLoader } from '@microsoft/sp-loader';
-import { SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
-import wpMediaListing, { IMediaCardView } from './mediaListingHtml';
+
+import wpMediaListing, {
+  IMediaFolderCardView
+} from './mediaListingHtml';
 
 export interface IWpMediaListingWebPartProps {
   description: string;
-}
-
-// Interfaces for SharePoint list items
-export interface ISPLists {
-  value: ISPList[];
-}
-
-export interface ISPList {
-  Id: number;
-  Title: string;
-  GalleryTitle: string;
-  Status: string;
-  SortOrder: number;
-  FileLeafRef: string;
-  FileRef: string;
-  Created: string;
-  SourceSiteUrl?: string;
 }
 
 export interface IMediaGallerySite {
@@ -38,520 +26,954 @@ export interface IMediaGallerySite {
   SortOrder: number;
   Status: string;
 }
-// Only media items with this status are displayed
-const PUBLISHED_STATUS: string = 'Active';
-const ALL_YEARS: string = 'All';
-const ALL_MONTHS: string = 'All';
-const LIST_TITLE: string = 'Media_Gallery';
 
-const MONTH_NAMES: string[] = [
-  'January', 'February', 'March', 'April',
-  'May', 'June', 'July', 'August',
-  'September', 'October', 'November', 'December'
-];
+export interface IMediaFolder {
+  Name: string;
+  ServerRelativeUrl: string;
+  SiteUrl: string;
+  TimeCreated: string;
+  ThumbnailUrl?: string;
+}
 
-export default class WpMediaListingWebPart extends BaseClientSideWebPart<IWpMediaListingWebPartProps> {
+export interface IMediaImage {
+  Name: string;
+  ServerRelativeUrl: string;
+  TimeLastModified: string;
+}
 
-  // All active media loaded from the list
-  private _mediaItems: ISPList[] = [];
+export default class WpMediaListingWebPart
+  extends BaseClientSideWebPart<IWpMediaListingWebPartProps> {
 
-  // Selected filter values
-  private _selectedYear: string = ALL_YEARS;
-  private _selectedMonth: string = ALL_MONTHS;
+  private _mediaFolders: IMediaFolder[] = [];
+  private _selectedYear: string = 'All';
+  private _selectedMonth: string = 'All';
+  private _gallerySwiper: any = null;
+  private _isModalOpening: boolean = false;
 
+  // ---------------------------------------
+  // RENDER
+  // ---------------------------------------
 
+ 
 public async render(): Promise<void> {
-  const webUrl: string = this.context.pageContext.web.absoluteUrl;
-  const resourceUrl: string = `${webUrl}/SiteAssets/resources`;
-  const homeUrl: string = `${webUrl}/SitePages/Home.aspx?env=WebViewList`;
 
-  // Show page header with loader until data is ready
-  this.domElement.innerHTML = wpMediaListing.wrapperHtml(
-    resourceUrl,
-    homeUrl,
-    wpMediaListing.loadingHtml
-  );
+  const webUrl: string =
+    this.context.pageContext.web.absoluteUrl;
 
-  this._bindYearFilter();
+  const resourceUrl: string =
+    `${webUrl}/SiteAssets/resources`;
+
+  const homeUrl: string =
+    `${webUrl}/SitePages/Home.aspx?env=WebViewList`;
+
+  this.domElement.innerHTML =
+    wpMediaListing.wrapperHtml(
+      resourceUrl,
+      homeUrl,
+      wpMediaListing.loadingHtml
+    );
+
   this._bindGalleryModal();
+  this._bindFilterEvents();
+
+
+
+  // ADDED: show cached cards instantly (if any)
+  const cachedFolders: IMediaFolder[] | null =
+    this._loadFromCache();
+
+  const hasCache: boolean =
+    !!cachedFolders && cachedFolders.length > 0;
+
+  if (hasCache) {
+    this._mediaFolders = cachedFolders as IMediaFolder[];
+    this._populateFilterOptions();
+    this._renderFolderCards();
+  }
+
+
+
+
 
   try {
-    // Get all active sites from MediaGallerySites
+
+    // STEP 1: Get active sites
     const activeSites: IMediaGallerySite[] =
       await this._getMediaGallerySites();
 
-    const allItems: ISPList[] = [];
 
-    // Fetch Media_Gallery items from each active site
-    for (const site of activeSites) {
-      try {
-        const siteUrl: URL = new URL(
-          site.Title,
-          this.context.pageContext.web.absoluteUrl
-        );
+    // STEP 2: Collect folders from all active sites (PARALLEL)
+    const siteResults: IMediaFolder[][] = await Promise.all(
+      activeSites.map(async (site: IMediaGallerySite) => {
 
-        const sourceSiteUrl: string =
-          `${siteUrl.origin}${siteUrl.pathname.replace(/\/$/, '')}`;
+        const siteFolders: IMediaFolder[] = [];
 
-        const apiUrl: string =
-          `${sourceSiteUrl}/_api/web/lists/getbytitle('${LIST_TITLE}')/items` +
-          `?$select=Id,Title,GalleryTitle,Status,SortOrder,FileLeafRef,FileRef,Created` +
-          `&$filter=Status eq '${PUBLISHED_STATUS}'` +
-          `&$orderby=SortOrder asc,Created desc&$top=500`;
+        try {
 
-       
+          const siteUrl: URL = new URL(
+            site.Title,
+            this.context.pageContext.web.absoluteUrl
+          );
 
-        const items: ISPList[] = await this._getListData(apiUrl);
+          const sourceSiteUrl: string =
+            `${siteUrl.origin}${siteUrl.pathname.replace(/\/$/, '')}`;
 
-        // Add items from the current site
-        allItems.push(...items);
 
-      } catch (siteError) {
-        console.error(
-          `Error loading Media_Gallery from ${site.Title}`,
-          siteError
-        );
-      }
-    }
+          // STEP 3: Get folders
+          const folders: IMediaFolder[] =
+            await this._getMediaFolders(sourceSiteUrl);
 
-    // Keep only items that have an image
-    this._mediaItems = allItems.filter(
-      (item: ISPList) => !!item.FileRef
+
+          // STEP 4: Get latest image from each folder (PARALLEL)
+          const folderResults: (IMediaFolder | null)[] = await Promise.all(
+            folders.map(async (folder: IMediaFolder) => {
+
+              try {
+
+                if (folder.Name.toLowerCase() === 'forms') {
+                  return null;
+                }
+
+                const latestImage: IMediaImage | null =
+                  await this._getLatestImage(
+                    sourceSiteUrl,
+                    folder.ServerRelativeUrl
+                  );
+
+      
+                if (!latestImage) {
+                  return null;
+                }
+
+                return {
+                  Name: folder.Name,
+                  ServerRelativeUrl: folder.ServerRelativeUrl,
+                  SiteUrl: sourceSiteUrl,
+                  TimeCreated: folder.TimeCreated,
+                  ThumbnailUrl: new URL(
+                    latestImage.ServerRelativeUrl,
+                    sourceSiteUrl
+                  ).toString()
+                } as IMediaFolder;
+
+              } catch (folderError) {
+
+                console.error(
+                  'Error loading folder:',
+                  folder.Name,
+                  folderError
+                );
+
+                return null;
+              }
+            })
+          );
+
+          folderResults.forEach((f: IMediaFolder | null) => {
+            if (f) {
+              siteFolders.push(f);
+            }
+          });
+
+        } catch (siteError) {
+
+          console.error(
+            'Error loading site:',
+            site.Title,
+            siteError
+          );
+
+        }
+
+        return siteFolders;
+      })
     );
 
-    // Populate Year and Month dropdowns
-    this._renderYears(
-      this._getDistinctYears(this._mediaItems)
-    );
+    // Promise.all keeps the original site order (SortOrder)
+    const allFolders: IMediaFolder[] =
+      ([] as IMediaFolder[]).concat(...siteResults);
 
-    this._renderMonths();
+    // STEP 5: Store folders
+    this._mediaFolders = allFolders;
 
-    // Display all media initially
-    this._renderMedia();
+
+    // ADDED: save fresh data for the next visit
+    this._saveToCache(allFolders);
+
+    this._populateFilterOptions();
+
+    // STEP 6: Display folder cards
+    this._renderFolderCards();
 
   } catch (error) {
-    console.error("Error loading media gallery", error);
-    this._setContent(wpMediaListing.noRecordHtml);
-  }
-}
 
+    console.error(
+      'Error loading Media Gallery:',
+      error
+    );
 
-private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
-  const webUrl: string = this.context.pageContext.web.absoluteUrl;
-
-  const configUrl: string =
-    `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
-    `?$select=Title,SortOrder,Status` +
-    `&$filter=Status eq 'Active'` +
-    `&$orderby=SortOrder asc`;
-
-  const response: SPHttpClientResponse = await this.context.spHttpClient.get(
-    configUrl,
-    SPHttpClient.configurations.v1,
-    {
-      headers: {
-        'Accept': 'application/json;odata=nometadata'
-      }
+    // ADDED: keep cached cards on screen if they were already shown
+    if (!hasCache) {
+      this._setContent(
+        wpMediaListing.noRecordHtml
+      );
     }
-  );
-
-  if (!response.ok) {
-    throw new Error(`MediaGallerySites request failed: ${response.status}`);
   }
-
-  const data = await response.json();
-
-  return (data.value || []) as IMediaGallerySite[];
 }
 
-  // Get data from the SharePoint list
-  private async _getListData(apiUrl: string): Promise<ISPList[]> {
-    const response: SPHttpClientResponse = await this.context.spHttpClient.get(apiUrl, SPHttpClient.configurations.v1);
+
+  // ---------------------------------------
+  // GET ACTIVE SITES
+  // ---------------------------------------
+
+  private async _getMediaGallerySites():
+    Promise<IMediaGallerySite[]> {
+
+    const webUrl: string =
+      this.context.pageContext.web.absoluteUrl;
+
+    const configUrl: string =
+      `${webUrl}/_api/web/lists/getbytitle('MediaGallerySites')/items` +
+      `?$select=Title,SortOrder,Status` +
+      `&$filter=Status eq 'Active'` +
+      `&$orderby=SortOrder asc` +
+      `&$top=500`;
+
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        configUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
 
     if (!response.ok) {
-      throw new Error(`Request failed with status ${response.status}: ${response.statusText}`);
+      throw new Error(
+        `Active sites request failed: ${response.status}`
+      );
     }
 
-    const data: ISPLists = await response.json();
-    return data.value || [];
+    const data = await response.json();
+
+    return (data.value || []) as IMediaGallerySite[];
   }
 
-  // Extract year and month from GalleryDate
-  // Supports SharePoint ISO date and MM/DD/YYYY format
-  private _getGalleryDateParts(value: string): { year: number; month: number } | null {
-    if (!value) {
-      return null;
+  // ---------------------------------------
+  // GET FOLDERS FROM MEDIA_GALLERY LIBRARY
+  // ---------------------------------------
+
+  private async _getMediaFolders(
+    siteUrl: string
+  ): Promise<IMediaFolder[]> {
+
+  const apiUrl =
+  `${siteUrl}/_api/web/lists/getbytitle('Media_Gallery')/RootFolder/Folders` +
+  `?$select=Name,ServerRelativeUrl,TimeCreated&$top=500`;
+
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        apiUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
+
+    if (!response.ok) {
+      throw new Error(
+        `Folder fetch failed: ${response.status} ${response.statusText}`
+      );
     }
 
-    const dateValue: string = value.trim();
+    const data = await response.json();
 
-    // SharePoint REST format: 2026-07-11T00:00:00Z
-    let match: RegExpExecArray | null = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(dateValue);
-
-    if (match) {
-      const year: number = Number(match[1]);
-      const month: number = Number(match[2]);
-
-      if (month >= 1 && month <= 12) {
-        return { year: year, month: month };
-      }
-    }
-
-    // Date format: 7/11/2026 (Month/Day/Year)
-    match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateValue);
-
-    if (match) {
-      const month: number = Number(match[1]);
-      const year: number = Number(match[3]);
-
-      if (month >= 1 && month <= 12) {
-        return { year: year, month: month };
-      }
-    }
-
-    return null;
+    return (data.value || []) as IMediaFolder[];
   }
 
-  // Distinct years from GalleryDate, newest first
-private _getDistinctYears(items: ISPList[]): string[] {
-  const years: number[] = [];
+  // ---------------------------------------
+  // GET IMAGES FROM SELECTED FOLDER
+  // ---------------------------------------
 
-  for (let i = 0; i < items.length; i++) {
-    const dateParts = this._getGalleryDateParts(items[i].Created);
+  private async _getFolderImages(
+    siteUrl: string,
+    folderUrl: string
+  ): Promise<IMediaImage[]> {
 
-    if (dateParts && years.indexOf(dateParts.year) === -1) {
-      years.push(dateParts.year);
+    const safeFolderUrl: string =
+      folderUrl.replace(/'/g, "''");
+
+    const apiUrl =
+      `${siteUrl}/_api/web/GetFolderByServerRelativeUrl('${safeFolderUrl}')/Files` +
+    `?$select=Name,ServerRelativeUrl,TimeLastModified` +
+      `&$orderby=TimeLastModified desc` +
+      `&$top=500`;
+
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        apiUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
+
+    if (!response.ok) {
+      throw new Error(
+        `Image fetch failed: ${response.status} ${response.statusText}`
+      );
     }
+
+    const data = await response.json();
+
+    const files: IMediaImage[] =
+      (data.value || []) as IMediaImage[];
+
+    // Keep image files only
+    return files.filter((file: IMediaImage) => {
+      return /\.(jpg|jpeg|png|gif|bmp|webp|jfif|svg)$/i.test(
+        file.Name
+      );
+    });
   }
 
-  years.sort((a: number, b: number) => b - a);
 
-  return years.map((year: number) => String(year));
-}
+private _populateFilterOptions(): void {
 
-  // Distinct months from GalleryDate
-//  private _getDistinctMonths(items: ISPList[]): string[] {
-//   const months: number[] = [];
+  // ---------------------------------------
+  // YEAR FILTER
+  // ---------------------------------------
 
-//   for (let i = 0; i < items.length; i++) {
-//     const dateParts = this._getGalleryDateParts(items[i].Created);
+  const years: string[] = [];
 
-//     if (dateParts && months.indexOf(dateParts.month) === -1) {
-//       months.push(dateParts.month);
-//     }
-//   }
+  this._mediaFolders.forEach((folder: IMediaFolder) => {
 
-//   months.sort((a: number, b: number) => a - b);
-
-//   return months.map((month: number) => MONTH_NAMES[month - 1]);
-// }
-
-  // Populate the year dropdown
-  private _renderYears(years: string[]): void {
-    const menu: Element | null = this.domElement.querySelector('#dropdownMenuYear + .dropdown-menu');
-
-    if (menu === null) {
+    if (!folder.TimeCreated) {
       return;
     }
 
-    let html: string = wpMediaListing.yearItemHtml(ALL_YEARS);
+    const date = new Date(folder.TimeCreated);
 
-    for (let i = 0; i < years.length; i++) {
-      html += wpMediaListing.yearItemHtml(escape(years[i]));
+    if (isNaN(date.getTime())) {
+      return;
     }
 
-    menu.innerHTML = html;
+    const year = date.getUTCFullYear().toString();
+
+    if (years.indexOf(year) === -1) {
+      years.push(year);
+    }
+  });
+
+  // Latest year first
+  years.sort((a: string, b: string) =>
+    Number(b) - Number(a)
+  );
+
+  const yearDropdown =
+    this.domElement.querySelector(
+      '#dropdownMenuYear + .dropdown-menu'
+    );
+
+  if (yearDropdown) {
+
+    let yearHtml =
+      wpMediaListing.yearItemHtml('All');
+
+    years.forEach((year: string) => {
+      yearHtml += wpMediaListing.yearItemHtml(year);
+    });
+
+    yearDropdown.innerHTML = yearHtml;
   }
 
-  // Populate the month dropdown
-  private _renderMonths(): void {
-  const menu: Element | null = this.domElement.querySelector('#dropdownMenuMonth + .dropdown-menu');
 
-  if (menu === null) {
+  // ---------------------------------------
+  // MONTH FILTER
+  // ---------------------------------------
+
+  const monthNames: string[] = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December'
+  ];
+
+  const monthDropdown =
+    this.domElement.querySelector(
+      '#dropdownMenuMonth + .dropdown-menu'
+    );
+
+  if (monthDropdown) {
+
+    let monthHtml =
+      wpMediaListing.monthItemHtml('All');
+
+    monthNames.forEach((month: string) => {
+      monthHtml += wpMediaListing.monthItemHtml(month);
+    });
+
+    monthDropdown.innerHTML = monthHtml;
+  }
+
+}
+
+  // ---------------------------------------
+  // RENDER FOLDER CARDS
+  // ---------------------------------------
+
+private _renderFolderCards(): void {
+
+  const container: HTMLElement | null =
+    this.domElement.querySelector('#IdMediaList');
+
+  if (!container) {
+    console.error('IdMediaList container not found');
     return;
   }
 
-  let html: string = wpMediaListing.monthItemHtml(ALL_MONTHS);
+  // Filter folders based on selected Year and Month
+  const filteredFolders = this._mediaFolders
+    .map((folder: IMediaFolder, index: number) => ({
+      folder: folder,
+      originalIndex: index
+    }))
+    .filter((item) => {
 
-  for (let i = 0; i < MONTH_NAMES.length; i++) {
-    html += wpMediaListing.monthItemHtml(escape(MONTH_NAMES[i]));
+      if (!item.folder.TimeCreated) {
+        return false;
+      }
+
+      const date = new Date(item.folder.TimeCreated);
+
+      if (isNaN(date.getTime())) {
+        return false;
+      }
+
+      const folderYear = date.getFullYear().toString();
+
+      const folderMonth = date.toLocaleString('en-US', {
+        month: 'long'
+      });
+
+      const yearMatch =
+        this._selectedYear === 'All' ||
+        folderYear === this._selectedYear;
+
+      const monthMatch =
+        this._selectedMonth === 'All' ||
+        folderMonth === this._selectedMonth;
+
+      return yearMatch && monthMatch;
+    });
+
+  if (filteredFolders.length === 0) {
+    container.innerHTML = wpMediaListing.noRecordHtml;
+    return;
   }
 
-  menu.innerHTML = html;
+  let html: string = '';
+
+  filteredFolders.forEach((item) => {
+
+    const card: IMediaFolderCardView = {
+      title: escape(item.folder.Name),
+      caption: '',
+      imageUrl: escape(item.folder.ThumbnailUrl || ''),
+      folderUrl: escape(item.folder.ServerRelativeUrl),
+      index: item.originalIndex
+    };
+
+    html += wpMediaListing.folderCardHtml(card);
+  });
+
+  container.innerHTML = html;
 }
 
-  // Handle year and month selection
-  private _bindYearFilter(): void {
-    const yearMenu: Element | null = this.domElement.querySelector('#dropdownMenuYear + .dropdown-menu');
-    const monthMenu: Element | null = this.domElement.querySelector('#dropdownMenuMonth + .dropdown-menu');
+  // ---------------------------------------
+  // FOLDER CLICK AND MODAL
+  // ---------------------------------------
 
-    if (yearMenu !== null) {
-      yearMenu.addEventListener('click', (event: Event) => {
-        const target: HTMLElement = event.target as HTMLElement;
-        const year: string | null = target.getAttribute('data-year');
+private _bindGalleryModal(): void {
 
-        if (year !== null) {
-          this._selectedYear = year;
-          this._renderMedia();
-        }
-      });
-    }
+  const mediaList: HTMLElement | null =
+    this.domElement.querySelector('#IdMediaList');
 
-    if (monthMenu !== null) {
-      monthMenu.addEventListener('click', (event: Event) => {
-        const target: HTMLElement = event.target as HTMLElement;
-        const month: string | null = target.getAttribute('data-month');
-
-        if (month !== null) {
-          this._selectedMonth = month;
-          this._renderMedia();
-        }
-      });
-    }
+  if (!mediaList) {
+    return;
   }
 
-  // Handle gallery image click and open selected image in modal
+  mediaList.addEventListener(
+    'click',
+    async (event: MouseEvent) => {
 
-  // Handle gallery image click and open selected image in modal
-  private _bindGalleryModal(): void {
+      const target = event.target as HTMLElement;
 
-    const mediaList: Element | null =
-      this.domElement.querySelector('#IdMediaList');
+      const folderTrigger: HTMLElement | null =
+        target.closest(
+          '.gallery-folder-trigger'
+        ) as HTMLElement;
 
-    if (!mediaList) {
-      return;
-    }
-
-    mediaList.addEventListener('click', (event: Event) => {
-
-      const target: Element = event.target as Element;
-
-      const imageTrigger: Element | null =
-        target.closest('.gallery-image-trigger');
-
-      if (!imageTrigger) {
+      if (!folderTrigger) {
         return;
       }
 
       event.preventDefault();
 
-      const imageUrl: string | null =
-        imageTrigger.getAttribute('data-gallery-image');
+      if (this._isModalOpening) {
+        return;
+      }
 
-      const modalImage: HTMLImageElement | null =
-        this.domElement.querySelector('#galleryModalImage');
+      const folderIndex: number =
+        Number(
+          folderTrigger.getAttribute(
+            'data-folder-index'
+          )
+        );
 
-      const modalElement: HTMLElement | null =
-        this.domElement.querySelector('#galleryModal');
+      const selectedFolder: IMediaFolder =
+        this._mediaFolders[folderIndex];
 
-      const bootstrap: any = (window as any).bootstrap;
+      if (!selectedFolder) {
+        console.error('Selected folder not found');
+        return;
+      }
 
-      if (
-        imageUrl &&
-        modalImage &&
-        modalElement &&
-        bootstrap &&
-        bootstrap.Modal
-      ) {
+      this._isModalOpening = true;
 
-        modalImage.src = imageUrl;
+      try {
 
+        // Fetch images only from clicked folder
+        const images: IMediaImage[] =
+          await this._getFolderImages(
+            selectedFolder.SiteUrl,
+            selectedFolder.ServerRelativeUrl
+          );
+
+     
+
+        if (images.length === 0) {
+          return;
+        }
+
+        const modalElement: HTMLElement | null =
+          this.domElement.querySelector(
+            '#galleryModal'
+          );
+
+        if (!modalElement) {
+          console.error('Gallery modal not found');
+          return;
+        }
+
+        const swiperElement: HTMLElement | null =
+          modalElement.querySelector(
+            '.gallery-modal-swiper'
+          );
+
+        const swiperWrapper: HTMLElement | null =
+          modalElement.querySelector(
+            '.gallery-modal-swiper .swiper-wrapper'
+          );
+
+        const bootstrap: any =
+          (window as any).bootstrap;
+
+        const Swiper: any =
+          (window as any).Swiper;
+
+        if (
+          !swiperElement ||
+          !swiperWrapper ||
+          !bootstrap ||
+          !bootstrap.Modal ||
+          !Swiper
+        ) {
+          console.error(
+            'Bootstrap or Swiper is not loaded'
+          );
+          return;
+        }
+
+        // Destroy previous Swiper instance
+        if (this._gallerySwiper) {
+          this._gallerySwiper.destroy(true, true);
+          this._gallerySwiper = null;
+        }
+
+        // Clear previous slides
+        swiperWrapper.innerHTML = '';
+
+        // Add selected folder images using MediaGalleryTemplate
+        let slidesHtml: string = '';
+
+        images.forEach((item: IMediaImage) => {
+
+        slidesHtml += wpMediaListing.modalImageHtml
+           .replace(
+  /__KEY_GALLERY_IMAGE__/g,
+  escape(
+    new URL(
+      item.ServerRelativeUrl,
+      selectedFolder.SiteUrl
+    ).toString()
+  )
+)
+            .replace(
+              /__KEY_GALLERY_TITLE__/g,
+              escape(item.Name)
+            );
+
+        });
+
+        swiperWrapper.innerHTML = slidesHtml;
+
+        // Show modal
         const modalInstance =
-          bootstrap.Modal.getOrCreateInstance(modalElement);
+          bootstrap.Modal.getOrCreateInstance(
+            modalElement
+          );
+
+        modalElement.addEventListener(
+          'shown.bs.modal',
+          () => {
+
+            this._gallerySwiper =
+              new Swiper(swiperElement, {
+
+                spaceBetween: 10,
+                slidesPerView: 1,
+                autoplay: false,
+                speed: 1400,
+                autoHeight: true,
+                initialSlide: 0,
+
+                navigation: {
+                  nextEl: modalElement.querySelector(
+                    '.gallery-swiper-modal-next'
+                  ),
+                  prevEl: modalElement.querySelector(
+                    '.gallery-swiper-modal-prev'
+                  )
+                }
+              });
+
+            this._gallerySwiper.update();
+            this._gallerySwiper.slideTo(0, 0);
+
+          },
+          { once: true }
+        );
 
         modalElement.addEventListener(
           'hidden.bs.modal',
           () => {
-            (imageTrigger as HTMLElement).focus();
+
+            if (this._gallerySwiper) {
+              this._gallerySwiper.destroy(true, true);
+              this._gallerySwiper = null;
+            }
+
+            folderTrigger.focus();
           },
           { once: true }
         );
 
         modalInstance.show();
+
+      } catch (error) {
+
+        console.error(
+          'Error opening selected folder:',
+          error
+        );
+
+      } finally {
+        this._isModalOpening = false;
+      }
+    }
+  );
+}
+
+private _bindFilterEvents(): void {
+
+  this.domElement.addEventListener('click', (event: MouseEvent) => {
+
+    const target = event.target as HTMLElement;
+
+    // ---------------------------------------
+    // YEAR FILTER CLICK
+    // ---------------------------------------
+
+    const yearItem = target.closest('[data-year]') as HTMLElement;
+
+    if (yearItem) {
+
+      event.preventDefault();
+
+      this._selectedYear =
+        yearItem.getAttribute('data-year') || 'All';
+
+      const yearLabel =
+        this.domElement.querySelector('#dropdownMenuYear p');
+
+      if (yearLabel) {
+        yearLabel.textContent = this._selectedYear;
       }
 
-    });
-  }
+      // Refresh folder cards based on selected year
+      this._renderFolderCards();
 
-  // Render media cards for selected year and month
-  private _renderMedia(): void {
-
-    // Update year dropdown button label
-    const yearLabel: Element | null = this.domElement.querySelector('#dropdownMenuYear .text-truncate');
-
-    if (yearLabel !== null) {
-      yearLabel.textContent = this._selectedYear;
+      return;
     }
 
-    // Update month dropdown button label
-    const monthLabel: Element | null = this.domElement.querySelector('#dropdownMenuMonth .text-truncate');
+    // ---------------------------------------
+    // MONTH FILTER CLICK
+    // ---------------------------------------
 
-    if (monthLabel !== null) {
-      monthLabel.textContent = this._selectedMonth;
-    }
+    const monthItem = target.closest('[data-month]') as HTMLElement;
 
-    // Filter media using GalleryDate
-    const filteredItems: ISPList[] = this._mediaItems.filter((item: ISPList) => {
-      const dateParts = this._getGalleryDateParts(item.Created);
+    if (monthItem) {
 
-      if (!dateParts) {
-        return this._selectedYear === ALL_YEARS && this._selectedMonth === ALL_MONTHS;
+      event.preventDefault();
+
+      this._selectedMonth =
+        monthItem.getAttribute('data-month') || 'All';
+
+      const monthLabel =
+        this.domElement.querySelector('#dropdownMenuMonth p');
+
+      if (monthLabel) {
+        monthLabel.textContent = this._selectedMonth;
       }
 
-      const yearMatch: boolean =
-        this._selectedYear === ALL_YEARS ||
-        String(dateParts.year) === this._selectedYear;
+      // Refresh folder cards based on selected month
+      this._renderFolderCards();
 
-      const monthMatch: boolean =
-        this._selectedMonth === ALL_MONTHS ||
-        MONTH_NAMES[dateParts.month - 1] === this._selectedMonth;
-
-      return yearMatch && monthMatch;
-    });
-
-    this._setContent(this._buildListingHtml(filteredItems));
-  }
-
-  // Build media cards HTML
-  private _buildListingHtml(items: ISPList[]): string {
-    if (!items.length) {
-      return wpMediaListing.noRecordHtml;
+      return;
     }
 
-    let html: string = "";
+  });
+}
 
-    for (let i = 0; i < items.length; i++) {
-      const item: ISPList = items[i];
 
-      const view: IMediaCardView = {
-      title: escape(item.GalleryTitle || ""),
-      caption: "",
-      imageUrl: this._getImageUrl(item, LIST_TITLE)
-    };
-      html += wpMediaListing.cardHtml(view);
-    }
+  // ---------------------------------------
+  // UPDATE LISTING CONTENT
+  // ---------------------------------------
 
-    return html;
-  }
-
-  // Update the listing container
   private _setContent(html: string): void {
-    const container: Element | null = this.domElement.querySelector('#IdMediaList');
 
-    if (container !== null) {
+    const container: Element | null =
+      this.domElement.querySelector(
+        '#IdMediaList'
+      );
+
+    if (container) {
       container.innerHTML = html;
     }
   }
 
-  // Convert rich text HTML to plain text
-//   private _getPlainText(html: string): string {
-//   if (!html) {
-//     return "";
-//   }
 
-//   const doc: Document = new DOMParser().parseFromString(html, "text/html");
+    // ---------------------------------------
+  // GET LATEST IMAGE ONLY (FOR THUMBNAIL)
+  // ---------------------------------------
 
-//   return (doc.body.textContent || "")
-//     .replace(/\u200B/g, "")
-//     .replace(/\s+/g, " ")
-//     .trim();
-// }
+  private async _getLatestImage(
+    siteUrl: string,
+    folderUrl: string
+  ): Promise<IMediaImage | null> {
 
-  // Resolve image URL from SharePoint Image column JSON
- private _getImageUrl(item: ISPList, listUrlName: string): string {
-  if (!item.FileRef) {
-    return "";
+    const safeFolderUrl: string =
+      folderUrl.replace(/'/g, "''");
+
+    const apiUrl =
+      `${siteUrl}/_api/web/GetFolderByServerRelativeUrl('${safeFolderUrl}')/Files` +
+      `?$select=Name,ServerRelativeUrl,TimeLastModified` +
+      `&$orderby=TimeLastModified desc` +
+      `&$top=20`;
+
+    const response: SPHttpClientResponse =
+      await this.context.spHttpClient.get(
+        apiUrl,
+        SPHttpClient.configurations.v1,
+        {
+          headers: {
+            'Accept': 'application/json;odata=nometadata'
+          }
+        }
+      );
+
+    if (!response.ok) {
+      throw new Error(
+        `Latest image fetch failed: ${response.status} ${response.statusText}`
+      );
+    }
+
+    const data = await response.json();
+
+    const images: IMediaImage[] =
+      ((data.value || []) as IMediaImage[]).filter(
+        (file: IMediaImage) =>
+          /\.(jpg|jpeg|png|gif|bmp|webp|jfif|svg)$/i.test(file.Name)
+      );
+
+    return images.length > 0 ? images[0] : null;
   }
 
-  try {
-    return window.location.origin + encodeURI(item.FileRef);
+  // ---------------------------------------
+  // SAVE CACHE
+  // ---------------------------------------
 
-  } catch (e) {
-    console.error("Unable to get Image URL", e);
+  private _saveToCache(folders: IMediaFolder[]): void {
+    try {
+      sessionStorage.setItem(
+        this._cacheKey,
+        JSON.stringify(folders)
+      );
+    } catch (e) {
+      // Storage full or blocked: ignore, the cache is optional
+    }
   }
 
-  return "";
+
+private get _cacheKey(): string {
+  return `MediaGalleryFolders_${this.context.pageContext.web.id}`;
 }
 
+private _loadFromCache(): IMediaFolder[] | null {
+  try {
+    const raw: string | null =
+      sessionStorage.getItem(this._cacheKey);
+
+    return raw ? (JSON.parse(raw) as IMediaFolder[]) : null;
+
+  } catch (e) {
+    return null;
+  }
+}
+  // ---------------------------------------
+  // INITIALIZATION
+  // ---------------------------------------
+
   public async onInit(): Promise<void> {
+
     await this._loadCSS();
 
-    return this._getEnvironmentMessage().then(message => {
-      //this._environmentMessage = message;
-    });
+    await this._getEnvironmentMessage();
   }
 
-  // private _loadHome(): void {
-  //   const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+  // ---------------------------------------
+  // LOAD CSS AND SCRIPTS
+  // ---------------------------------------
 
-  //   SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/common.js`)
-  //     .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/home.js`));
-  // }
+  private async _loadCSS(): Promise<void> {
 
-  private _loadCSS(): void {
-    const baseUrl: string = this.context.pageContext.web.absoluteUrl;
+    const baseUrl: string =
+      this.context.pageContext.web.absoluteUrl;
 
-    SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/list.css`);
-    SPComponentLoader.loadScript(
-  `${baseUrl}/SiteAssets/resources/js/bootstrap.bundle.min.js`
-);
+    SPComponentLoader.loadCss(
+      `${baseUrl}/SiteAssets/resources/css/list.css`
+    );
 
-    // // Load all CSS files in parallel
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/variable.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/bootstrap.min.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/jquery-ui.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/font-size.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/custom.css`);
+    SPComponentLoader.loadCss(
+      `${baseUrl}/SiteAssets/resources/css/swiper-bundle.min.css`
+    );
+    SPComponentLoader.loadCss(
+      `${baseUrl}/SiteAssets/resources/css/home.css`
+    );
 
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/sp-custom.css`);
-    // SPComponentLoader.loadCss(`${baseUrl}/SiteAssets/resources/css/home.css`);
+    await SPComponentLoader.loadScript(
+      `${baseUrl}/SiteAssets/resources/js/bootstrap.bundle.min.js`
+    );
 
-    // // Load scripts sequentially with proper dependency handling
-    // SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-3.6.0.js`)
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery-ui.js`))
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/bootstrap.bundle.min.js`))
-    //   //.then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/jquery.marquee.min.js`))
-    //   .then(() => SPComponentLoader.loadScript(`${baseUrl}/SiteAssets/resources/js/swiper-bundle.min.js`))
-    //   .then(() => this._loadHome());
+    await SPComponentLoader.loadScript(
+      `${baseUrl}/SiteAssets/resources/js/swiper-bundle.min.js`
+    );
   }
+
+  // ---------------------------------------
+  // ENVIRONMENT MESSAGE
+  // ---------------------------------------
 
   private _getEnvironmentMessage(): Promise<string> {
-    if (!!this.context.sdks.microsoftTeams) { // running in Teams, office.com or Outlook
-      return this.context.sdks.microsoftTeams.teamsJs.app.getContext()
+
+    if (!!this.context.sdks.microsoftTeams) {
+
+      return this.context.sdks.microsoftTeams.teamsJs.app
+        .getContext()
         .then(context => {
+
           let environmentMessage: string = '';
 
           switch (context.app.host.name) {
-            case 'Office': // running in Office
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentOffice : strings.AppOfficeEnvironment;
+
+            case 'Office':
+              environmentMessage =
+                this.context.isServedFromLocalhost
+                  ? strings.AppLocalEnvironmentOffice
+                  : strings.AppOfficeEnvironment;
               break;
 
             case 'Outlook':
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentOutlook : strings.AppOutlookEnvironment;
+              environmentMessage =
+                this.context.isServedFromLocalhost
+                  ? strings.AppLocalEnvironmentOutlook
+                  : strings.AppOutlookEnvironment;
               break;
 
             case 'Teams':
             case 'TeamsModern':
-              environmentMessage = this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentTeams : strings.AppTeamsTabEnvironment;
+              environmentMessage =
+                this.context.isServedFromLocalhost
+                  ? strings.AppLocalEnvironmentTeams
+                  : strings.AppTeamsTabEnvironment;
               break;
 
             default:
-              environmentMessage = strings.UnknownEnvironment;
+              environmentMessage =
+                strings.UnknownEnvironment;
           }
 
           return environmentMessage;
         });
     }
 
-    return Promise.resolve(this.context.isServedFromLocalhost ? strings.AppLocalEnvironmentSharePoint : strings.AppSharePointEnvironment);
+    return Promise.resolve(
+      this.context.isServedFromLocalhost
+        ? strings.AppLocalEnvironmentSharePoint
+        : strings.AppSharePointEnvironment
+    );
   }
+
+  // ---------------------------------------
+  // DATA VERSION
+  // ---------------------------------------
 
   protected get dataVersion(): Version {
     return Version.parse('1.0');
   }
 
-  protected getPropertyPaneConfiguration(): IPropertyPaneConfiguration {
+  // ---------------------------------------
+  // PROPERTY PANE
+  // ---------------------------------------
+
+  protected getPropertyPaneConfiguration():
+    IPropertyPaneConfiguration {
+
     return {
       pages: [
         {
@@ -562,9 +984,12 @@ private _getDistinctYears(items: ISPList[]): string[] {
             {
               groupName: strings.BasicGroupName,
               groupFields: [
-                PropertyPaneTextField('description', {
-                  label: strings.DescriptionFieldLabel
-                })
+                PropertyPaneTextField(
+                  'description',
+                  {
+                    label: strings.DescriptionFieldLabel
+                  }
+                )
               ]
             }
           ]

@@ -4,7 +4,7 @@ import { type IPropertyPaneConfiguration, PropertyPaneTextField } from '@microso
 import { BaseClientSideWebPart, WebPartContext } from '@microsoft/sp-webpart-base';
 import { SPHttpClient, SPHttpClientResponse, MSGraphClientV3 } from '@microsoft/sp-http';
 import { escape } from '@microsoft/sp-lodash-subset';
-
+import { SPComponentLoader } from '@microsoft/sp-loader';
 import UpcomingEventsTemplate from './UpcomingEvents';
 import { BannerTemplate } from './BannerTemplate';
 import MediaGalleryTemplate from './MediaGalleryTemplate';
@@ -34,20 +34,27 @@ interface IBannerItem {
   Image: string | ISharePointImage | undefined;
 }
 
-interface IMediaGalleryItem {
-  Id: number;
-  Title: string;
-  GalleryTitle?: string;
-  Status: string;
-  SortOrder: number;
-  FileLeafRef: string;
-  FileRef: string;
-  SourceSiteUrl?: string;
-}
+// interface IMediaGalleryItem {
+//   Id: number;
+//   Title: string;
+//   GalleryTitle?: string;
+//   Status: string;
+//   SortOrder: number;
+//   FileLeafRef: string;
+//   FileRef: string;
+//   SourceSiteUrl?: string;
+// }
+
 interface IMediaGallerySite {
   Title: string;
-  SortOrder: number;
-  Status: string;
+}
+
+interface IMediaGalleryFolder {
+  Name: string;
+  ServerRelativeUrl: string;
+  SourceSiteUrl: string;
+  LatestImageUrl: string;
+  Images: string[];
 }
 
 // Interface used for both Outlook My Events and SharePoint Organizational Events
@@ -153,7 +160,7 @@ export default class WpHomePageWebPart extends BaseClientSideWebPart<IWpHomePage
 
   private newsCentreItems: INewsItem[] = [];
   private newsCentreCategories: string[] = [];
-
+  private mediaGalleryFolders: IMediaGalleryFolder[] = [];
   // Organizational Events (SharePoint) and My Events (Outlook)
   private events: IEventItem[] = [];
   private myEvents: IEventItem[] = [];
@@ -268,105 +275,205 @@ private waitForLibraries(timeout: number = 20000): Promise<void> {
 
   // ---------- MEDIA GALLERY ----------
    // ---------- MEDIA GALLERY ----------
-  private initMediaGallery(): void {
-    const $ = (window as any).soharJQuery || (window as any).jQuery;
-    const Swiper = (window as any).soharSwiper || (window as any).Swiper;
+ private initMediaGallery(): void {
 
-    if (!$ || !Swiper) {
-      console.warn('jQuery or Swiper is not available.');
-      return;
+  const $ = (window as any).soharJQuery || (window as any).jQuery;
+  const Swiper = (window as any).soharSwiper || (window as any).Swiper;
+
+  if (!$ || !Swiper) {
+    console.warn('jQuery or Swiper is not available.');
+    return;
+  }
+
+  const galleryElement = this.domElement.querySelector(
+    '.gallery-swiper'
+  ) as HTMLElement;
+
+  if (!galleryElement) {
+    console.warn('Gallery Swiper element not found.');
+    return;
+  }
+
+  // Main gallery Swiper
+  const gallerySwiper = new Swiper(galleryElement, {
+    slidesPerView: 1,
+    spaceBetween: 12,
+    loop: false,
+    speed: 500,
+    observer: true,
+    observeParents: true,
+
+    pagination: {
+      el: '.gallery-swiper-pagination',
+      clickable: true
+    },
+
+    navigation: {
+      nextEl: '.gallery-slide-next',
+      prevEl: '.gallery-slide-prev'
+    },
+
+    breakpoints: {
+      400: { slidesPerView: 2, spaceBetween: 12 },
+      576: { slidesPerView: 2, spaceBetween: 14 },
+      768: { slidesPerView: 3, spaceBetween: 16 },
+      992: { slidesPerView: 4, spaceBetween: 16 }
+    }
+  });
+
+  if (document.readyState === 'complete') {
+    setTimeout(() => gallerySwiper.update(), 300);
+  } else {
+    window.addEventListener('load', () => gallerySwiper.update());
+  }
+
+  // Bootstrap
+  const bootstrap = (window as any).bootstrap;
+
+  if (!bootstrap) {
+    console.warn('Bootstrap is not available.');
+    return;
+  }
+
+  const modalElement = this.domElement.querySelector(
+    '#galleryModal'
+  ) as HTMLElement;
+
+  if (!modalElement) {
+    console.warn('Gallery modal not found.');
+    return;
+  }
+
+  const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+
+  let swiperGalleryModal: any = null;
+
+  // Selected folder images will always start from first slide
+  let gallery_slider_index = 0;
+
+  // Modal Swiper initialization
+  const initGalleryModalSwiper = (): void => {
+
+    if (swiperGalleryModal) {
+      swiperGalleryModal.destroy(true, true);
+      swiperGalleryModal = null;
     }
 
-    const galleryElement = this.domElement.querySelector('.gallery-swiper') as HTMLElement;
-
-    if (!galleryElement) {
-      console.warn('Gallery Swiper element not found.');
-      return;
-    }
-
-    const gallerySwiper = new Swiper(galleryElement, {
-      slidesPerView: 1,
-      spaceBetween: 12,
-      loop: false,
-      speed: 500,
-      observer: true,
-      observeParents: true,
-      pagination: { el: '.gallery-swiper-pagination', clickable: true },
-      navigation: { nextEl: '.gallery-slide-next', prevEl: '.gallery-slide-prev' },
-      breakpoints: {
-        400: { slidesPerView: 2, spaceBetween: 12 },
-        576: { slidesPerView: 2, spaceBetween: 14 },
-        768: { slidesPerView: 3, spaceBetween: 16 },
-        992: { slidesPerView: 4, spaceBetween: 16 }
-      }
-    });
-
-    // Recalculate once everything (images, social widgets, loader) has finished loading
-    if (document.readyState === 'complete') {
-      setTimeout(() => gallerySwiper.update(), 300);
-    } else {
-      window.addEventListener('load', () => gallerySwiper.update());
-    }
-
-    // Bootstrap is only needed for the popup, so it does not block the slider
-    const bootstrap = (window as any).bootstrap;
-    if (!bootstrap) {
-      console.warn('Bootstrap is not available.');
-      return;
-    }
-
-    const modalElement = this.domElement.querySelector('#galleryModal') as HTMLElement;
-
-    if (!modalElement) {
-      return;
-    }
-
-    const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
-
-    let swiperGalleryModal: any = null;
-    let gallery_slider_index = 0;
-
-    function initGalleryModalSwiper(): void {
-      // Destroy any previous instance before creating a new one
-      if (swiperGalleryModal) {
-        swiperGalleryModal.destroy(true, true);
-        swiperGalleryModal = null;
-      }
-
-      swiperGalleryModal = new Swiper('.gallery-modal-swiper', {
+    swiperGalleryModal = new Swiper(
+      this.domElement.querySelector('.gallery-modal-swiper'),
+      {
         spaceBetween: 10,
         slidesPerView: 1,
         autoplay: false,
         speed: 1400,
         autoHeight: true,
         initialSlide: gallery_slider_index,
-        navigation: { nextEl: '.gallery-swiper-modal-next', prevEl: '.gallery-swiper-modal-prev' }
-      });
 
-      $('.gallery-modal-content').css('opacity', 1);
-    }
+        observer: true,
+        observeParents: true,
 
-    // Set the index BEFORE the modal opens
-    $(document).on('click', '.gallery-item img, .gallery-item video', function (this: HTMLElement): void {
-      $('.gallery-modal-content').css('opacity', 0);
-      gallery_slider_index = $(this).closest('.swiper-slide').index();
-      modal.show();
-    });
-
-    // shown.bs.modal fires AFTER the transition — Swiper can measure dimensions safely here
-    modalElement.addEventListener('shown.bs.modal', () => {
-      initGalleryModalSwiper();
-    });
-
-    // hidden.bs.modal fires AFTER the modal is fully hidden
-    modalElement.addEventListener('hidden.bs.modal', () => {
-      if (swiperGalleryModal) {
-        swiperGalleryModal.destroy(true, true);
-        swiperGalleryModal = null;
+        navigation: {
+          nextEl: '.gallery-swiper-modal-next',
+          prevEl: '.gallery-swiper-modal-prev'
+        }
       }
-    });
+    );
+
+    $('.gallery-modal-content').css('opacity', 1);
+  };
+
+  // Folder click event
+  const galleryWrapper = this.domElement.querySelector(
+    '.gallery-swiper .swiper-wrapper'
+  );
+
+  if (galleryWrapper) {
+
+   galleryWrapper.addEventListener('click', (event: Event) => {
+
+  const target = event.target as HTMLElement;
+
+  const galleryItem = target.closest(
+    '.gallery-item[data-folder-index]'
+  ) as HTMLElement;
+
+  if (!galleryItem) {
+    return;
   }
 
+  event.preventDefault();
+
+  const folderIndex = Number(
+    galleryItem.getAttribute('data-folder-index')
+  );
+
+  const selectedFolder = this.mediaGalleryFolders[folderIndex];
+
+  if (!selectedFolder) {
+    console.warn('Selected folder not found.');
+    return;
+  }
+
+  const images = selectedFolder.Images || [];
+
+  if (images.length === 0) {
+    console.warn('No images found in selected folder.');
+    return;
+  }
+
+  let modalSlidesHtml = '';
+
+
+ images.forEach((imageUrl: string) => {
+
+  modalSlidesHtml += `
+    <div class="swiper-slide gallery-swiper-slide">
+      <img
+        src="${this.newsCentreEscapeHtml(imageUrl)}"
+        alt="${this.newsCentreEscapeHtml(selectedFolder.Name)}"
+      />
+    </div>
+  `;
+
+
+
+});
+
+  const modalWrapper = this.domElement.querySelector(
+    '#galleryModal .gallery-modal-swiper .swiper-wrapper'
+  );
+
+  if (!modalWrapper) {
+    console.warn('Modal Swiper wrapper not found.');
+    return;
+  }
+
+  modalWrapper.innerHTML = modalSlidesHtml;
+
+  gallery_slider_index = 0;
+
+  $('.gallery-modal-content').css('opacity', 0);
+
+  modal.show();
+
+});
+
+  // Initialize Swiper after modal transition
+  modalElement.addEventListener('shown.bs.modal', () => {
+    initGalleryModalSwiper();
+  });
+
+  // Destroy modal Swiper after closing
+  modalElement.addEventListener('hidden.bs.modal', () => {
+
+    if (swiperGalleryModal) {
+      swiperGalleryModal.destroy(true, true);
+      swiperGalleryModal = null;
+    }
+
+  });
+
+}}
   // ==================== SOCIAL MEDIA TUTORIAL LINKS ====================
 
   private hideSocialMediaTutorialLinks(root: Document | ShadowRoot = document): void {
@@ -1229,7 +1336,7 @@ private async loadMyEventDates(
         response['@odata.nextLink'];
 
       if (!nextLink) {
-        break;
+        break
       }
 
       response = await client
@@ -1807,137 +1914,193 @@ private async _getMediaGallerySites(): Promise<IMediaGallerySite[]> {
 }
 
 
+
 private async _getMediaGalleryItems(): Promise<void> {
-  const allGalleryItems: IMediaGalleryItem[] = [];
+  const allFolders: IMediaGalleryFolder[] = [];
 
   try {
-    // Step 1: Get active sites from DevPortal
     const activeSites = await this._getMediaGallerySites();
-
     const webUrl = this.context.pageContext.web.absoluteUrl;
 
-    // Step 2: Fetch gallery items from each active site
     for (const site of activeSites) {
       try {
-        const sourceSiteUrl = new URL(site.Title, webUrl).href.replace(/\/$/, '');
+        const sourceSiteUrl =
+          new URL(site.Title, webUrl).href.replace(/\/$/, '');
 
-        const galleryUrl =
-          `${sourceSiteUrl}/_api/web/lists/getbytitle('Media_Gallery')/items` +
-          `?$select=Id,Title,GalleryTitle,FileLeafRef,FileRef,Status,SortOrder,Created` +
-          `&$filter=Status eq 'Active'` +
-          `&$orderby=SortOrder asc,Created desc` +
-          `&$top=500`;
+        // 1. Get actual Media_Gallery library root
+        const libraryApiUrl =
+          `${sourceSiteUrl}/_api/web/lists/getbytitle('Media_Gallery')` +
+          `?$select=RootFolder/ServerRelativeUrl&$expand=RootFolder`;
 
-        let nextUrl: string | undefined = galleryUrl;
+        const libraryResponse = await this.context.spHttpClient.get(
+          libraryApiUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
+          }
+        );
 
-        // Fetch all pages from the current site
-        while (nextUrl) {
-          const response: SPHttpClientResponse =
-            await this.context.spHttpClient.get(
-              nextUrl,
-              SPHttpClient.configurations.v1,
-              {
-                headers: {
-                  'Accept': 'application/json;odata=nometadata'
-                }
-              }
-            );
+        if (!libraryResponse.ok) {
+          throw new Error(
+            `Library request failed: ${libraryResponse.status}`
+          );
+        }
 
-          if (!response.ok) {
-            throw new Error(
-              `Gallery request failed for ${sourceSiteUrl}: ${response.status}`
-            );
+        const libraryData = await libraryResponse.json();
+        const libraryRoot = libraryData.RootFolder.ServerRelativeUrl;
+        const escapedRoot = libraryRoot.replace(/'/g, "''");
+
+        // 2. Get folders from the library
+        const foldersApiUrl =
+          `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedRoot}')/Folders` +
+          `?$select=Name,ServerRelativeUrl&$top=500`;
+
+        const foldersResponse = await this.context.spHttpClient.get(
+          foldersApiUrl,
+          SPHttpClient.configurations.v1,
+          {
+            headers: {
+              Accept: 'application/json;odata=nometadata'
+            }
+          }
+        );
+
+        if (!foldersResponse.ok) {
+          throw new Error(
+            `Folders request failed: ${foldersResponse.status}`
+          );
+        }
+
+        const foldersData = await foldersResponse.json();
+        const folders = foldersData.value || [];
+
+        // 3. Get all images from each folder
+        for (const folder of folders) {
+          if (folder.Name === 'Forms') {
+            continue;
           }
 
-          const data: ISharePointCollectionResponse<IMediaGalleryItem> =
-            await response.json();
+          const escapedFolder =
+            folder.ServerRelativeUrl.replace(/'/g, "''");
 
-          const siteItems: IMediaGalleryItem[] = (data.value || []).map(
-            (item: IMediaGalleryItem) => ({
-              ...item,
-              SourceSiteUrl: sourceSiteUrl
-            })
+          const filesApiUrl =
+            `${sourceSiteUrl}/_api/web/GetFolderByServerRelativeUrl('${escapedFolder}')/Files` +
+            `?$select=Name,ServerRelativeUrl,TimeLastModified` +
+            `&$orderby=TimeLastModified desc&$top=500`;
+
+          const filesResponse = await this.context.spHttpClient.get(
+            filesApiUrl,
+            SPHttpClient.configurations.v1,
+            {
+              headers: {
+                Accept: 'application/json;odata=nometadata'
+              }
+            }
           );
 
-          allGalleryItems.push(...siteItems);
+          if (!filesResponse.ok) {
+            console.error(
+              `Files request failed for ${folder.Name}:`,
+              filesResponse.status
+            );
+            continue;
+          }
 
-          nextUrl = data['@odata.nextLink'];
+          const filesData = await filesResponse.json();
+
+          const imageFiles = (filesData.value || []).filter(
+            (file: any) =>
+              /\.(jpg|jpeg|png|gif|webp|jfif|bmp)$/i.test(file.Name)
+          );
+
+          if (imageFiles.length === 0) {
+            continue;
+          }
+
+          // 4. Store all image URLs (latest image first)
+          const imageUrls: string[] = imageFiles.map(
+            (file: any) =>
+              new URL(file.ServerRelativeUrl, sourceSiteUrl).href
+          );
+
+          // 5. Store folder details
+          allFolders.push({
+            Name: folder.Name,
+            ServerRelativeUrl: folder.ServerRelativeUrl,
+            SourceSiteUrl: sourceSiteUrl,
+            LatestImageUrl: imageUrls[0],
+            Images: imageUrls
+          });
         }
 
       } catch (siteError) {
         console.error(
-          `Error loading gallery from ${site.Title}:`,
+          `Media Gallery error in ${site.Title}:`,
           siteError
         );
       }
     }
 
-    this._renderMediaGallery(allGalleryItems);
+    // Store folders for modal click handling
+    this.mediaGalleryFolders = allFolders;
+
+    this._renderMediaGallery(allFolders);
 
   } catch (error) {
     console.error('Error loading Media Gallery:', error);
-
-    const galleryWrapper = this.domElement.querySelector(
-      '.gallery-swiper .swiper-wrapper'
-    );
-
-    if (galleryWrapper !== null) {
-      galleryWrapper.innerHTML = MediaGalleryTemplate.noRecord;
-    }
   }
 }
- private _renderMediaGallery(galleryItems: IMediaGalleryItem[]): void {
-  let allElementsHtml: string = '';
 
 
-  galleryItems.forEach((item: IMediaGalleryItem) => {
+private _renderMediaGallery(
+  galleryFolders: IMediaGalleryFolder[]
+): void {
 
-   const imageUrl = new URL(
-  item.FileRef,
-  item.SourceSiteUrl || this.context.pageContext.web.absoluteUrl).href;
+  this.mediaGalleryFolders = galleryFolders;
 
-    const singleElementHtml = MediaGalleryTemplate.singleElementHtml
-      .replace('__KEY_GALLERY_IMAGE__', imageUrl)
-      
+  let allElementsHtml = '';
 
-    allElementsHtml += singleElementHtml;
-  });
+  galleryFolders.forEach(
+    (folder: IMediaGalleryFolder, index: number) => {
 
-  if (allElementsHtml === '') {
+      let singleElementHtml = MediaGalleryTemplate.singleElementHtml;
+
+      singleElementHtml = singleElementHtml
+  .replace(
+    /__KEY_FOLDER_INDEX__/g,
+    String(index)
+  )
+  .replace(
+    /__KEY_GALLERY_IMAGE__/g,
+    this.newsCentreEscapeHtml(folder.LatestImageUrl)
+  )
+  .replace(
+    /__KEY_GALLERY_TITLE__/g,
+    () => this.newsCentreEscapeHtml(folder.Name)
+  );
+
+allElementsHtml += singleElementHtml;
+
+    }
+  );
+
+  if (!allElementsHtml) {
     allElementsHtml = MediaGalleryTemplate.noRecord;
   }
 
-  const galleryWrapper = this.domElement.querySelector('.gallery-swiper .swiper-wrapper');
+  const galleryWrapper = this.domElement.querySelector(
+    '.gallery-swiper .swiper-wrapper'
+  );
 
-  if (galleryWrapper !== null) {
+  if (galleryWrapper) {
     galleryWrapper.innerHTML = allElementsHtml;
 
-    // Fill Modal Gallery
-    const modalWrapper = this.domElement.querySelector('.gallery-modal-swiper .swiper-wrapper');
+    const galleryElement = this.domElement.querySelector(
+      '.gallery-swiper'
+    ) as HTMLElement & { swiper?: any };
 
-    if (modalWrapper !== null) {
-      let modalElementsHtml: string = '';
-
-      galleryItems.forEach((item: IMediaGalleryItem) => {
-
-       const imageUrl = new URL(
-      item.FileRef,
-      item.SourceSiteUrl || this.context.pageContext.web.absoluteUrl).href;
-
-     
-modalElementsHtml += `
-  <div class="swiper-slide gallery-swiper-slide">
-    <img
-      src="${this.newsCentreEscapeHtml(imageUrl)}"
-      alt="${this.newsCentreEscapeHtml(item.GalleryTitle || item.Title || '')}"
-    />
-  </div>`;
-      });
-
-      modalWrapper.innerHTML = modalElementsHtml;
-    }
-
-    const galleryElement = this.domElement.querySelector('.gallery-swiper') as HTMLElement & { swiper?: any };
     if (galleryElement && galleryElement.swiper) {
       galleryElement.swiper.update();
     }
@@ -2898,9 +3061,18 @@ private async getBirthdays(
   // ==================== INITIALIZE WEB PART ====================
 
   protected async onInit(): Promise<void> {
+    await this._loadCSS();
     return super.onInit();
   }
+  private async _loadCSS(): Promise<void> {
 
+    const baseUrl: string =
+      this.context.pageContext.web.absoluteUrl;
+
+    SPComponentLoader.loadCss(
+      `${baseUrl}/SiteAssets/resources/css/list.css`
+    );
+  }
   // ==================== PROPERTY PANE ====================
 
   protected getPropertyPaneConfiguration(): IPropertyPaneConfiguration {
