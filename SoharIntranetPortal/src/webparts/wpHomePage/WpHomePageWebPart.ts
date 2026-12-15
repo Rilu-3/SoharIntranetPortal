@@ -1930,10 +1930,13 @@ activeSites.sort(
 
     const webUrl = this.context.pageContext.web.absoluteUrl;
 
-    for (const site of activeSites) {
-      try {
-        const sourceSiteUrl =
-          new URL(site.Title, webUrl).href.replace(/\/$/, '');
+   for (const site of activeSites) {
+
+   const siteFolderStartIndex = allFolders.length;
+
+  try {
+    const sourceSiteUrl =
+      new URL(site.Title, webUrl).href.replace(/\/$/, '');
 
         // 1. Get actual Media_Gallery library root
         const libraryApiUrl =
@@ -2049,7 +2052,20 @@ activeSites.sort(
       TimeLastModified: folder.TimeLastModified
     });
         }
+        const siteFolders = allFolders
+  .slice(siteFolderStartIndex)
+  .sort(
+    (a, b) =>
+      new Date(b.TimeLastModified).getTime() -
+      new Date(a.TimeLastModified).getTime()
+  )
+  .slice(0, 6);
 
+allFolders.splice(
+  siteFolderStartIndex,
+  allFolders.length - siteFolderStartIndex,
+  ...siteFolders
+);
       } catch (siteError) {
         console.error(
           `Media Gallery error in ${site.Title}:`,
@@ -2058,10 +2074,11 @@ activeSites.sort(
       }
     }
 
-    // Store folders for modal click handling
-    this.mediaGalleryFolders = allFolders;
+   // Store folders for modal click handling
+this.mediaGalleryFolders = allFolders;
 
-    this._renderMediaGallery(allFolders);
+// Render folders from all active sites
+this._renderMediaGallery(allFolders);
 
   } catch (error) {
     console.error('Error loading Media Gallery:', error);
