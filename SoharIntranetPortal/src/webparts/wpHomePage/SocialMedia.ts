@@ -1,8 +1,7 @@
 export default class SocialMedia {
   public static allElementsHtml: string = `
     
-      <div class="panel-card px-2 py-4">
-
+<div class="panel-card social-media-container px-2 py-4"> 
         <div class="panel-header px-2 w-100 float-start">
         <div class="d-flex align-items-center gap-2">
                 <img class="panel-title-icon" src="__RESOURCE_URL__/images/icons/section-titles/social-media.png" />

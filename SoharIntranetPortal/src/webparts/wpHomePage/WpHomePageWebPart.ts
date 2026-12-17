@@ -478,24 +478,55 @@ private waitForLibraries(timeout: number = 20000): Promise<void> {
 }}
   // ==================== SOCIAL MEDIA TUTORIAL LINKS ====================
 
-  private hideSocialMediaTutorialLinks(root: Document | ShadowRoot = document): void {
-    root.querySelectorAll<HTMLElement>('a.tutorial_link').forEach((link) => {
-      link.style.setProperty('display', 'none', 'important');
-    });
+private hideSocialMediaTutorialLinks(root: HTMLElement | ShadowRoot): void {
+  root.querySelectorAll<HTMLElement>('a.tutorial_link').forEach((link) => {
+    link.style.setProperty('display', 'none', 'important');
+  });
+ 
+  root.querySelectorAll<HTMLElement>('*').forEach((element) => {
+    if (element.shadowRoot) {
+      this.hideSocialMediaTutorialLinks(element.shadowRoot);
+    }
+  });
+}
 
-    root.querySelectorAll<HTMLElement>('*').forEach((element) => {
-      if (element.shadowRoot) {
-        this.hideSocialMediaTutorialLinks(element.shadowRoot);
-      }
-    });
+private setupSocialMediaTutorialLinkObserver(): void {
+  // Disconnect any existing observer
+  this.socialMediaObserver?.disconnect();
+ 
+  // Find the Social Media section only
+  const socialMediaContainer = this.domElement.querySelector(
+    '.social-media-container'
+  ) as HTMLElement;
+ 
+  if (!socialMediaContainer) {
+    console.warn('Social Media container not found.');
+    return;
   }
-
-  private setupSocialMediaTutorialLinkObserver(): void {
-    this.socialMediaObserver?.disconnect();
-    this.hideSocialMediaTutorialLinks();
-    this.socialMediaObserver = new MutationObserver(() => { this.hideSocialMediaTutorialLinks(); });
-    this.socialMediaObserver.observe(document.body, { childList: true, subtree: true });
-  }
+ 
+  // Hide existing tutorial links
+  this.hideSocialMediaTutorialLinks(socialMediaContainer);
+ 
+  let debounceTimer: number | undefined;
+ 
+  // Observe changes only within the Social Media section
+  this.socialMediaObserver = new MutationObserver(() => {
+    // Clear the previous timer
+    if (debounceTimer !== undefined) {
+      window.clearTimeout(debounceTimer);
+    }
+ 
+    // Run after DOM changes have settled
+    debounceTimer = window.setTimeout(() => {
+      this.hideSocialMediaTutorialLinks(socialMediaContainer);
+    }, 200);
+  });
+ 
+  this.socialMediaObserver.observe(socialMediaContainer, {
+    childList: true,
+    subtree: true
+  });
+}
 
 private async _getSiteOffsetMinutes(webUrl: string): Promise<number> {
   try {
@@ -2611,33 +2642,78 @@ private async getQuickLinks(
   }
 
 
-  private renderQuickLinks(context: WebPartContext, domElement: HTMLElement, items: IQuickLinksList[], favouriteIds: number[]): void {
-    const container = domElement.querySelector('.quick-links-grid');
-    if (!container) {
-      console.error('Quick Links container not found.');
-      return;
-    }
-
-    let allElementsHtml = '';
-    const activeItems = items.filter((item) => item.Status === 'Active');
-
-    activeItems.forEach((item) => {
-      const imageUrl = this.getQuickLinkImageUrl(item);
-      const isFavourite = favouriteIds.indexOf(item.Id) !== -1;
-      const favouriteAttribute = isFavourite ? 'data-tab-cat="ql-favourite"' : '';
-
-      const singleElementHtml = QuickLinks.singleElementHtml
-        .replace(/__KEY_URL_IMGICON__/, imageUrl)
-        .replace(/__KEY_DATA_TITLE__/g,() => this.newsCentreEscapeHtml(item.Title))
-        .replace(/__KEY_URL_LINK__/, item.URL?.Url || '#')
-        // .replace(/__KEY_URL_TARGET__/, '_blank')
-        .replace(/__KEY_DATA_FAVOURITE__/, favouriteAttribute);
-
-      allElementsHtml += singleElementHtml;
-    });
-
-    container.innerHTML = allElementsHtml;
+private renderQuickLinks(
+  context: WebPartContext,
+  domElement: HTMLElement,
+  items: IQuickLinksList[],
+  favouriteIds: number[]
+): void {
+  const container = domElement.querySelector('.quick-links-grid');
+ 
+  if (!container) {
+    console.error('Quick Links container not found.');
+    return;
   }
+ 
+  const baseUrl = context.pageContext.web.absoluteUrl;
+ 
+  let allElementsHtml = '';
+  const activeItems = items.filter((item) => item.Status === 'Active');
+ 
+  activeItems.forEach((item) => {
+    const rawImageUrl = this.getQuickLinkImageUrl(item);
+    const rawLinkUrl = item.URL?.Url || '';
+ 
+    // Validate URLs
+    const validateUrl = (value: string): string => {
+      if (!value) {
+        return '';
+      }
+ 
+      try {
+        const url = new URL(value, baseUrl);
+ 
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+          return '';
+        }
+ 
+        return url.href;
+      } catch {
+        return '';
+      }
+    };
+ 
+    const imageUrl = validateUrl(rawImageUrl);
+    const linkUrl = validateUrl(rawLinkUrl);
+ 
+    const isFavourite = favouriteIds.indexOf(item.Id) !== -1;
+    const favouriteAttribute = isFavourite
+      ? 'data-tab-cat="ql-favourite"'
+      : '';
+ 
+    const singleElementHtml = QuickLinks.singleElementHtml
+      .replace(
+        /__KEY_URL_IMGICON__/,
+        () => this.newsCentreEscapeHtml(imageUrl)
+      )
+      .replace(
+        /__KEY_DATA_TITLE__/g,
+        () => this.newsCentreEscapeHtml(item.Title)
+      )
+      .replace(
+        /__KEY_URL_LINK__/,
+        () => this.newsCentreEscapeHtml(linkUrl || '#')
+      )
+      .replace(
+        /__KEY_DATA_FAVOURITE__/,
+        favouriteAttribute
+      );
+ 
+    allElementsHtml += singleElementHtml;
+  });
+ 
+  container.innerHTML = allElementsHtml;
+}
 
   private renderFavouriteOptions(domElement: HTMLElement, items: IQuickLinksList[], favouriteIds: number[]): void {
     const container = domElement.querySelector('.favourite-options');

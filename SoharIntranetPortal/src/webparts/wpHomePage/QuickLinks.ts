@@ -5,19 +5,21 @@ export default class QuickLinks {
   // =========================================================
 
   public static singleElementHtml: string = `
-    <a href="__KEY_URL_LINK__"
-       target="_blank" data-interception="off"
-      class="quick-link-box"
-      __KEY_DATA_FAVOURITE__>
-
-      <img
-        src="__KEY_URL_IMGICON__"
-        alt="__KEY_DATA_TITLE__">
-
-      <span>__KEY_DATA_TITLE__</span>
-
-    </a>
-  `;
+<a href="__KEY_URL_LINK__"
+     target="_blank"
+     rel="noopener noreferrer"
+     data-interception="off"
+     class="quick-link-box"
+     __KEY_DATA_FAVOURITE__>
+ 
+    <img
+      src="__KEY_URL_IMGICON__"
+      alt="__KEY_DATA_TITLE__">
+ 
+    <span>__KEY_DATA_TITLE__</span>
+ 
+  </a>
+`;
 
 
   // =========================================================
